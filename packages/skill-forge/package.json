@@ -1,0 +1,13 @@
+{
+  "name": "@gantrix/skill-forge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Writes startup-building SKILL.md folders, then improves each one with Claude, ChatGPT and a local Ollama model until it passes review.",
+  "bin": {
+    "gantrix-skill-forge": "./src/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  }
+}
