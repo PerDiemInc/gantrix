@@ -6,6 +6,8 @@ import type { EnsureOllama } from '../models/ollama-runtime.ts';
 import type { ModelDefaults } from '../models/provider.ts';
 import type { SkillFetch } from '../skills/remote.ts';
 import type { CheckUrl } from '../skills/tools/verify.ts';
+import type { CancelBus } from './cancel-bus.ts';
+import type { ProviderConcurrencyPool } from './concurrency.ts';
 import type { Queues } from './queues.ts';
 
 export interface EngineDeps {
@@ -13,6 +15,10 @@ export interface EngineDeps {
   queues: Queues;
   checkpointer: PostgresSaver;
   config: Config;
+  /** Pub-sub cancellation channel so Stop/Cancel aborts active steps immediately. */
+  cancelBus?: CancelBus;
+  /** Per-provider concurrency limiter so cloud models don't queue behind local GPU slots. */
+  providerPool?: ProviderConcurrencyPool;
   /** How deployed URLs are fetched; tests replace it. Default: a real public fetch. */
   checkUrl?: CheckUrl;
   /** How skills are downloaded from the web; tests replace it. Default: a guarded public fetch. */

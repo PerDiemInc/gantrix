@@ -1,6 +1,11 @@
 import type { AgentDto, StreamEvent, TaskDetailDto } from '@gantrix/shared';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, subscribe } from './api.ts';
+import {
+  patchTaskFromEvent,
+  shouldRefetchTask,
+  shouldRefetchTaskList,
+} from './utils/stream-patch.ts';
 
 /** What the New menu can create. */
 export const NEW_KINDS = ['project', 'job', 'agent'] as const;
@@ -55,12 +60,19 @@ export function parseHash(hash: string): Route {
 // Observe the URL itself instead of keeping a second, potentially stale route in state.
 // Embedded browsers can update history without dispatching hashchange or popstate.
 function subscribeToRoute(onChange: () => void): () => void {
-  addEventListener('hashchange', onChange);
-  addEventListener('popstate', onChange);
-  const timer = setInterval(onChange, 250);
+  let lastHash = location.hash;
+  const check = () => {
+    if (location.hash !== lastHash) {
+      lastHash = location.hash;
+      onChange();
+    }
+  };
+  addEventListener('hashchange', check);
+  addEventListener('popstate', check);
+  const timer = setInterval(check, 250);
   return () => {
-    removeEventListener('hashchange', onChange);
-    removeEventListener('popstate', onChange);
+    removeEventListener('hashchange', check);
+    removeEventListener('popstate', check);
     clearInterval(timer);
   };
 }
@@ -115,15 +127,17 @@ export function useLive<T>(load: () => Promise<T>, streamPath: string, deps: unk
     );
     // biome-ignore lint/correctness/useExhaustiveDependencies: callers pass their own deps
   }, deps);
-  const debounced = useDebounced(reload, 250);
+  const debounced = useDebounced(reload, 400);
   useEffect(() => {
     reload();
-    return subscribe(streamPath, debounced);
+    return subscribe(streamPath, (e) => {
+      if (shouldRefetchTaskList(e)) debounced();
+    });
   }, [reload, debounced, streamPath]);
   return { data, error, reload };
 }
 
-/** A task with its events, kept current over the task's stream. */
+/** A task with its events, kept current over the task's stream with incremental SSE patching. */
 export function useTask(id: string) {
   const [task, setTask] = useState<TaskDetailDto | null>(null);
   const [events, setEvents] = useState<StreamEvent[]>([]);
@@ -131,14 +145,15 @@ export function useTask(id: string) {
   const reload = useCallback(() => {
     api.get<TaskDetailDto>(`/api/tasks/${id}`).then(setTask, setError);
   }, [id]);
-  const debounced = useDebounced(reload, 250);
+  const debounced = useDebounced(reload, 350);
   useEffect(() => {
     setTask(null);
     setEvents([]);
     reload();
     return subscribe(`/api/stream?taskId=${id}`, (e) => {
       setEvents((list) => (list.some((x) => x.id === e.id) ? list : [...list, e]));
-      debounced();
+      setTask((prev) => (prev ? patchTaskFromEvent(prev, e) : prev));
+      if (shouldRefetchTask(e)) debounced();
     });
   }, [id, reload, debounced]);
   return { task, events, error, reload };

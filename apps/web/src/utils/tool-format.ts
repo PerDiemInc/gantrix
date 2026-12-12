@@ -38,24 +38,33 @@ export function parseToolCall(tool: string | undefined, text: string): ParsedToo
       command,
     };
   }
-  if (name === 'write_file') {
+  if (name === 'write_file' || name === 'edit_file') {
     const filePath = str('path');
     return {
       tool: name,
       kind: 'write',
-      headline: filePath ? `Wrote ${filePath}` : 'Wrote file',
+      headline: filePath
+        ? `${name === 'edit_file' ? 'Edited' : 'Wrote'} ${filePath}`
+        : name === 'edit_file'
+          ? 'Edited file'
+          : 'Wrote file',
       detail: filePath ?? rawRest,
       ...(filePath ? { filePath } : {}),
     };
   }
-  if (name === 'read_file' || name === 'list_files') {
+  if (name === 'read_file' || name === 'list_files' || name === 'search_files') {
     const filePath = str('path');
+    const query = str('query');
     return {
       tool: name,
       kind: 'read',
       headline:
-        name === 'list_files' ? `Listed ${filePath || 'workspace'}` : `Read ${filePath || 'file'}`,
-      detail: filePath ?? rawRest,
+        name === 'list_files'
+          ? `Listed ${filePath || 'workspace'}`
+          : name === 'search_files'
+            ? `Searched "${query || '...'}"${filePath ? ` in ${filePath}` : ''}`
+            : `Read ${filePath || 'file'}`,
+      detail: filePath ?? query ?? rawRest,
       ...(filePath ? { filePath } : {}),
     };
   }

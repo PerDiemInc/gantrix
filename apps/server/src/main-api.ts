@@ -4,6 +4,7 @@ import { EventHub } from './api/event-hub.ts';
 import { buildServer } from './api/server.ts';
 import { loadConfig, removedEnvWarnings } from './config.ts';
 import { createDb } from './db/client.ts';
+import { createCancelBus } from './engine/cancel-bus.ts';
 import { createQueues } from './engine/queues.ts';
 import { prTasks } from './integrations/pr-tasks.ts';
 import { createPreviewServer } from './preview.ts';
@@ -32,6 +33,7 @@ const settingsSync = await startSettingsSync(db, config, {
   onChange: (change) => (change.slack ? slackChanged() : undefined),
 });
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
+const cancelBus = createCancelBus(config.REDIS_URL);
 const queues = createQueues(connection);
 const checkpointer = new PostgresSaver(pool, undefined, { schema: 'langgraph' });
 const hub = new EventHub(db, config.DATABASE_URL);
@@ -47,7 +49,7 @@ const seeded = await seedDefaultTeam(db, connection, config).catch((error: unkno
 if (seeded) console.log(`Added ${seeded} starter agents. Edit them on the Agents page.`);
 
 const app = buildServer(
-  { db, queues, checkpointer, config, hub, onSlackSettings: () => slackChanged() },
+  { db, queues, checkpointer, config, hub, cancelBus, onSlackSettings: () => slackChanged() },
   config.GANTRIX_TOKEN,
 );
 const prScans = prTasks(app, db, connection, pool, config, config.GANTRIX_TOKEN);
@@ -82,6 +84,7 @@ async function shutdown() {
   await agentSlack.close();
   await prScans.close();
   await hub.close();
+  await cancelBus.close();
   await queues.close();
   connection.disconnect();
   await pool.end();

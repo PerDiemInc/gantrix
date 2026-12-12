@@ -4316,3 +4316,39 @@ main.ws-main-bleed {
     display: none;
   }
 }
+
+/* Skill Studio */
+.studio-ai-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  margin: 10px 0 14px;
+  color: var(--accent);
+}
+.studio-ai-bar input {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  outline: none;
+  flex: 1;
+}
+.studio-mcp-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.6fr auto;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.studio-sandbox {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.studio-test-output {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

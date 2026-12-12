@@ -1,18 +1,38 @@
 import {
+  type BundledSkillUpdateDto,
+  type McpServerConfig,
   SKILL_SEARCH_SOURCES,
+  type SkillDetailDto,
+  type SkillDraftDto,
   type SkillDto,
   type SkillHitDto,
   type SkillLookupDto,
   type SkillPreviewDto,
   type SkillSearchDto,
   type SkillSearchSource,
+  type SkillTestResultDto,
 } from '@gantrix/shared';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
+import { ModelCombobox } from '../components/ModelPicker.tsx';
 import { bytes } from '../format.ts';
 
 type Source = 'search' | 'link' | 'folder';
+
+const STUDIO_TOOLS: { name: string; label: string; risky?: boolean }[] = [
+  { name: 'read_file', label: 'read_file' },
+  { name: 'write_file', label: 'write_file' },
+  { name: 'edit_file', label: 'edit_file' },
+  { name: 'search_files', label: 'search_files' },
+  { name: 'list_files', label: 'list_files' },
+  { name: 'web_fetch', label: 'web_fetch', risky: true },
+  { name: 'shell', label: 'shell', risky: true },
+  { name: 'ask_user', label: 'ask_user' },
+  { name: 'delegate', label: 'delegate' },
+  { name: 'deploy_site', label: 'deploy_site', risky: true },
+  { name: 'verify_url', label: 'verify_url' },
+];
 
 /** Where a skill came from, as a short label: "github.com/acme/skills/pdf @ a1b2c3d". */
 export const sourceLabel = (s: Pick<SkillDto, 'sourceUrl' | 'sourceRef'>): string | null => {
@@ -23,6 +43,408 @@ export const sourceLabel = (s: Pick<SkillDto, 'sourceUrl' | 'sourceRef'>): strin
     .replace(/\/$/, '');
   return `${short}${s.sourceRef ? ` @ ${s.sourceRef.slice(0, 7)}` : ''}`;
 };
+
+interface McpRow {
+  key: number;
+  name: string;
+  command: string;
+  args: string;
+}
+
+let mcpKey = 1;
+const makeMcpRow = (name = '', command = '', args = ''): McpRow => ({
+  key: mcpKey++,
+  name,
+  command,
+  args,
+});
+
+function SkillStudio({
+  editing,
+  onSaved,
+  onClose,
+}: {
+  editing: SkillDetailDto | null;
+  onSaved: (notice: string) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(editing?.name ?? '');
+  const [description, setDescription] = useState(editing?.description ?? '');
+  const [tools, setTools] = useState<string[]>(
+    editing?.manifest.tools ?? [
+      'read_file',
+      'write_file',
+      'edit_file',
+      'search_files',
+      'list_files',
+    ],
+  );
+  const [autoApprove, setAutoApprove] = useState<string[]>(editing?.manifest.autoApprove ?? []);
+  const [mcpRows, setMcpRows] = useState<McpRow[]>(() =>
+    editing
+      ? Object.entries(editing.manifest.mcpServers).map(([n, s]) =>
+          makeMcpRow(n, s.command, s.args.join(' ')),
+        )
+      : [],
+  );
+  const [instructions, setInstructions] = useState(editing?.instructions ?? '');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [drafting, setDrafting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  // Dry-run sandbox state
+  const [showSandbox, setShowSandbox] = useState(false);
+  const [testPrompt, setTestPrompt] = useState(
+    'How would you approach a typical task with this skill?',
+  );
+  const [testModel, setTestModel] = useState<{ connectionId: string; model: string }>({
+    connectionId: '',
+    model: '',
+  });
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<SkillTestResultDto | null>(null);
+  const [testError, setTestError] = useState('');
+
+  const approxTokens = Math.max(1, Math.ceil((description.length + instructions.length) / 4));
+
+  const toggleTool = (t: string) => {
+    setTools((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+    setAutoApprove((prev) => prev.filter((x) => x !== t));
+  };
+  const toggleAuto = (t: string) => {
+    setAutoApprove((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+  };
+
+  const draftWithAi = async () => {
+    if (aiPrompt.trim().length < 4) return;
+    setDrafting(true);
+    setError('');
+    try {
+      const draft = await api.post<SkillDraftDto>('/api/skills/draft', { prompt: aiPrompt.trim() });
+      if (!editing) setName(draft.name);
+      setDescription(draft.description);
+      setTools(draft.tools);
+      setInstructions(draft.instructions);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setDrafting(false);
+  };
+
+  const runTest = async () => {
+    if (!testPrompt.trim()) return;
+    setTesting(true);
+    setTestError('');
+    setTestResult(null);
+    try {
+      const res = await api.post<SkillTestResultDto>('/api/skills/test', {
+        description,
+        instructions,
+        prompt: testPrompt.trim(),
+        ...(testModel.connectionId ? { connectionId: testModel.connectionId } : {}),
+        ...(testModel.model ? { model: testModel.model } : {}),
+      });
+      setTestResult(res);
+    } catch (err) {
+      setTestError((err as Error).message);
+    }
+    setTesting(false);
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    const mcpServers: Record<string, McpServerConfig> = {};
+    for (const r of mcpRows) {
+      if (!r.name.trim() || !r.command.trim()) continue;
+      mcpServers[r.name.trim()] = {
+        command: r.command.trim(),
+        args: r.args.trim() ? r.args.trim().split(/\s+/) : [],
+      };
+    }
+    try {
+      if (editing) {
+        const res = await api.put<{
+          skill: SkillDto;
+          previousVersion: string;
+          migratedAgents: number;
+        }>(`/api/skills/${editing.id}`, {
+          name: editing.name,
+          description,
+          tools,
+          autoApprove,
+          mcpServers,
+          instructions,
+        });
+        onSaved(
+          `Updated ${res.skill.name} ${res.previousVersion} → v${res.skill.version}${res.migratedAgents ? ` (migrated ${res.migratedAgents} agent${res.migratedAgents === 1 ? '' : 's'})` : ''}.`,
+        );
+      } else {
+        const created = await api.post<SkillDto>('/api/skills/create', {
+          name,
+          description,
+          tools,
+          autoApprove,
+          mcpServers,
+          instructions,
+        });
+        onSaved(`Created skill ${created.name} v${created.version}.`);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section
+      className="card skill-studio"
+      aria-label={editing ? `Edit ${editing.name}` : 'Create skill'}
+    >
+      <div className="card-head">
+        <div>
+          <h2>
+            {editing
+              ? `Skill Studio · Editing ${editing.name} (v${editing.version})`
+              : 'Skill Studio · New Skill'}
+          </h2>
+          <p className="muted small">
+            {editing
+              ? 'Saving automatically bumps the patch version, records a fresh checksum, and migrates all attached agents.'
+              : 'Create a reusable skill with built-in tools, MCP servers, and Markdown instructions.'}
+          </p>
+        </div>
+        <button type="button" className="ghost small" onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+      {/* AI Draft Assistant */}
+      <div className="studio-ai-bar">
+        <Icon name="sparkles" size={14} />
+        <input
+          value={aiPrompt}
+          onChange={(e) => setAiPrompt(e.target.value)}
+          placeholder="Describe what this skill should teach an agent… (e.g. Postgres query optimizer & migration reviewer)"
+          aria-label="Draft skill with AI"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void draftWithAi();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="ghost small"
+          disabled={drafting || aiPrompt.trim().length < 4}
+          onClick={() => void draftWithAi()}
+        >
+          {drafting ? 'Drafting…' : 'Draft with AI'}
+        </button>
+      </div>
+
+      <form className="stack" onSubmit={(e) => void save(e)}>
+        <div className="columns">
+          <label>
+            Skill name <span className="muted small">(lowercase-slug)</span>
+            <input
+              className="mono"
+              value={name}
+              disabled={Boolean(editing)}
+              onChange={(e) => setName(e.target.value.toLowerCase())}
+              pattern="[a-z0-9][a-z0-9-]*"
+              placeholder="postgres-reviewer"
+              required
+            />
+          </label>
+          <label>
+            Description
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Reviews SQL migrations, indexes, and slow queries."
+              required
+            />
+          </label>
+        </div>
+
+        <fieldset>
+          <legend className="small">Built-in tools</legend>
+          <div className="chips">
+            {STUDIO_TOOLS.map((t) => {
+              const on = tools.includes(t.name);
+              return (
+                <button
+                  key={t.name}
+                  type="button"
+                  className={`chip${on ? ' active-chip' : ''}`}
+                  onClick={() => toggleTool(t.name)}
+                >
+                  {on ? '✓ ' : '+ '}
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+          {tools.some((t) => t === 'web_fetch' || t === 'verify_url') && (
+            <div className="row-actions">
+              <span className="muted small">Auto-approve (never shell/deploy):</span>
+              {tools
+                .filter((t) => t === 'web_fetch' || t === 'verify_url')
+                .map((t) => (
+                  <label key={t} className="check" style={{ marginBottom: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={autoApprove.includes(t)}
+                      onChange={() => toggleAuto(t)}
+                    />
+                    {t}
+                  </label>
+                ))}
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset>
+          <legend className="small">MCP Servers (optional)</legend>
+          {mcpRows.map((r) => (
+            <div key={r.key} className="studio-mcp-row">
+              <input
+                value={r.name}
+                onChange={(e) =>
+                  setMcpRows((rows) =>
+                    rows.map((x) => (x.key === r.key ? { ...x, name: e.target.value } : x)),
+                  )
+                }
+                placeholder="server-name"
+                aria-label="MCP server name"
+              />
+              <input
+                value={r.command}
+                onChange={(e) =>
+                  setMcpRows((rows) =>
+                    rows.map((x) => (x.key === r.key ? { ...x, command: e.target.value } : x)),
+                  )
+                }
+                placeholder="npx"
+                aria-label="MCP command"
+              />
+              <input
+                value={r.args}
+                onChange={(e) =>
+                  setMcpRows((rows) =>
+                    rows.map((x) => (x.key === r.key ? { ...x, args: e.target.value } : x)),
+                  )
+                }
+                placeholder="-y some-mcp-server"
+                aria-label="MCP args"
+              />
+              <button
+                type="button"
+                className="ghost danger small"
+                onClick={() => setMcpRows((rows) => rows.filter((x) => x.key !== r.key))}
+              >
+                <Icon name="x" size={13} />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="ghost small"
+            onClick={() => setMcpRows((rows) => [...rows, makeMcpRow()])}
+          >
+            <Icon name="plus" size={12} /> Add MCP server
+          </button>
+        </fieldset>
+
+        <label>
+          <div className="row-actions" style={{ marginTop: 0 }}>
+            <span>Instructions (SKILL.md Markdown)</span>
+            <span className="model-tag mono">~{approxTokens.toLocaleString()} tokens</span>
+          </div>
+          <textarea
+            className="mono"
+            rows={10}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="Write clear, step-by-step instructions, checklists, and output formats…"
+          />
+        </label>
+
+        <div className="row-actions">
+          <button type="button" className="ghost small" onClick={() => setShowSandbox((v) => !v)}>
+            <Icon name="play" size={13} />{' '}
+            {showSandbox ? 'Hide Test Sandbox' : 'Test Skill Sandbox'}
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving || !name.trim() || !description.trim()}
+          >
+            <Icon name="check" size={14} />{' '}
+            {saving ? 'Saving…' : editing ? 'Save New Version & Migrate Agents' : 'Create Skill'}
+          </button>
+        </div>
+
+        {error && (
+          <p className="error small" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+
+      {showSandbox && (
+        <div className="studio-sandbox stack">
+          <h3>Dry-Run Skill Sandbox</h3>
+          <p className="muted small">
+            Test how a local or cloud model responds with these instructions before attaching to
+            your team (no tools run).
+          </p>
+          <ModelCombobox
+            modelServersOnly
+            connectionId={testModel.connectionId}
+            model={testModel.model}
+            onChange={setTestModel}
+          />
+          <div className="row-actions">
+            <input
+              className="grow"
+              value={testPrompt}
+              onChange={(e) => setTestPrompt(e.target.value)}
+              placeholder="Sample user prompt…"
+              aria-label="Sample prompt"
+            />
+            <button
+              type="button"
+              className="primary small"
+              disabled={testing || !testPrompt.trim()}
+              onClick={() => void runTest()}
+            >
+              {testing ? 'Running…' : 'Run Dry-Run'}
+            </button>
+          </div>
+          {testError && (
+            <p className="error small" role="alert">
+              {testError}
+            </p>
+          )}
+          {testResult && (
+            <div className="studio-test-output">
+              <div className="muted small mono">
+                {testResult.model} · {testResult.ms} ms · ~{testResult.estimatedPromptTokens} prompt
+                tokens
+              </div>
+              <pre className="output">{testResult.reply}</pre>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** What the skill can do on this machine, then what it says, so the yes is an informed one. */
 function Review({
@@ -60,7 +482,7 @@ function Review({
         {skill.commit && (
           <>
             {' '}
-            at commit <code>{skill.commit.slice(0, 7)}</code> (it stays on this version)
+            at commit <code>{skill.commit.slice(0, 7)}</code> (pinned)
           </>
         )}
         .
@@ -103,7 +525,6 @@ function Review({
         <button type="button" className="ghost" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
-        <span className="muted small">Nothing has been installed or run yet.</span>
       </div>
       {error && (
         <p className="error" role="alert">
@@ -125,7 +546,6 @@ const SOURCE_LOOK: Record<SkillSearchSource, { label: string; hint: string }> = 
 };
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
-/** One search result: what it is, where it is from, and how popular it is. */
 function Hit({ hit, busy, onReview }: { hit: SkillHitDto; busy: boolean; onReview: () => void }) {
   return (
     <li className="item skill-hit">
@@ -151,10 +571,6 @@ function Hit({ hit, busy, onReview }: { hit: SkillHitDto; busy: boolean; onRevie
   );
 }
 
-/**
- * Find a skill online or paste a link, see what it is, then decide. Nothing is installed until
- * the yes: a result, a link and a repository's skills all end at the same review.
- */
 function OnlineInstall({
   mode,
   onInstalled,
@@ -185,7 +601,6 @@ function OnlineInstall({
     }
     setSearching(false);
   };
-  // Something to look at before anything is typed: the featured collections.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the tab opens
   useEffect(() => {
     if (mode === 'search') void search('', ['featured']);
@@ -199,7 +614,6 @@ function OnlineInstall({
     setFound(null);
     try {
       setFound(await api.post<SkillLookupDto>('/api/skills/lookup', { url: link }));
-      // The review is what to read next: bring it into view.
       setTimeout(
         () => review.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
         50,
@@ -244,10 +658,7 @@ function OnlineInstall({
     <>
       {mode === 'search' ? (
         <>
-          <p className="muted small">
-            Search skills.sh, GitHub and featured collections at once. Finding a skill installs
-            nothing: you see what it can do first.
-          </p>
+          <p className="muted small">Search skills.sh, GitHub and featured collections at once.</p>
           <form
             className="row-actions"
             onSubmit={(e) => {
@@ -283,10 +694,7 @@ function OnlineInstall({
       ) : (
         <>
           <p className="muted small">
-            Paste a link to a skill: a GitHub link (a repository, a folder in it, or its{' '}
-            <code>SKILL.md</code>), a skills.sh page like{' '}
-            <code>skills.sh/anthropics/skills/frontend-design</code>, or a direct link to a{' '}
-            <code>SKILL.md</code>. GitHub skills are pinned to the version you review.
+            Paste a GitHub link, skills.sh page, or direct <code>SKILL.md</code> link.
           </p>
           <form
             className="row-actions"
@@ -320,12 +728,10 @@ function OnlineInstall({
       )}
       {done && (
         <p className="ok-note" role="status">
-          <Icon name="check" size={14} /> Installed <b>{done.name}</b> {done.version}. Give it to an
-          agent on the <a href="#/agents">Agents page</a>.
+          <Icon name="check" size={14} /> Installed <b>{done.name}</b> {done.version}.
         </p>
       )}
       <div ref={review}>
-        {busy && !found && mode === 'search' && <p className="muted small">Looking it up…</p>}
         {found?.kind === 'choices' && (
           <section aria-label="Skills in this place">
             <h3>
@@ -366,30 +772,6 @@ function OnlineInstall({
       </div>
       {mode === 'search' && results && (
         <div className="skill-results">
-          {results.notes.length > 0 && (
-            <ul className="skill-notes">
-              {results.notes.map((n) => (
-                <li
-                  key={`${n.source}:${n.text}`}
-                  className={n.level === 'problem' ? 'error small' : 'muted small'}
-                >
-                  {n.text}
-                  {n.source === 'github-code' && n.text.includes('GitHub connection') && (
-                    <>
-                      {' '}
-                      <a href="#/connections">Connections</a>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {results.githubConnection && (
-            <p className="muted small">
-              Using your GitHub connection <b>{results.githubConnection}</b> for GitHub: more
-              results and a higher limit.
-            </p>
-          )}
           {[...grouped].map(([label, hits]) => (
             <section key={label} aria-label={label}>
               <h3>
@@ -402,13 +784,6 @@ function OnlineInstall({
               </ul>
             </section>
           ))}
-          {!results.hits.length && !searching && (
-            <p className="muted">
-              {results.query
-                ? 'No skills found. Try other words, or paste a link on the “From a link” tab.'
-                : 'Type what you need, for example “pdf”.'}
-            </p>
-          )}
         </div>
       )}
     </>
@@ -417,11 +792,57 @@ function OnlineInstall({
 
 export function SkillsPage() {
   const [skills, setSkills] = useState<SkillDto[]>([]);
+  const [updates, setUpdates] = useState<BundledSkillUpdateDto[]>([]);
   const [source, setSource] = useState<Source>('search');
   const [path, setPath] = useState('');
   const [error, setError] = useState('');
-  const load = () => void api.get<SkillDto[]>('/api/skills').then(setSkills);
-  useEffect(load, []);
+  const [notice, setNotice] = useState('');
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [editing, setEditing] = useState<SkillDetailDto | null>(null);
+  const [upgrading, setUpgrading] = useState<string | null>(null);
+  const [showInstall, setShowInstall] = useState(false);
+
+  const load = useCallback(() => {
+    void api
+      .get<SkillDto[]>('/api/skills')
+      .then(setSkills)
+      .catch(() => {});
+    void api
+      .get<BundledSkillUpdateDto[]>('/api/skills/updates')
+      .then(setUpdates)
+      .catch(() => setUpdates([]));
+  }, []);
+  useEffect(load, [load]);
+
+  const openEdit = async (skill: SkillDto) => {
+    setError('');
+    try {
+      const detail = await api.get<SkillDetailDto>(`/api/skills/${skill.id}`);
+      setEditing(detail);
+      setStudioOpen(true);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const upgradeBundled = async (u: BundledSkillUpdateDto) => {
+    setUpgrading(u.name);
+    setError('');
+    setNotice('');
+    try {
+      const res = await api.post<{ skill: SkillDto; migratedAgents: number }>(
+        '/api/skills/upgrade-bundled',
+        { name: u.name },
+      );
+      setNotice(
+        `${u.action === 'update' ? 'Updated' : 'Installed'} ${res.skill.name} v${res.skill.version}${res.migratedAgents ? ` (migrated ${res.migratedAgents} agent${res.migratedAgents === 1 ? '' : 's'})` : ''}.`,
+      );
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setUpgrading(null);
+  };
 
   const install = async (e: FormEvent) => {
     e.preventDefault();
@@ -446,63 +867,161 @@ export function SkillsPage() {
 
   return (
     <div className="stack">
-      <section className="card">
-        <div className="card-head">
-          <h2>Install a skill</h2>
-          <div className="segmented small-seg" role="tablist" aria-label="Where from">
-            {(
-              [
-                ['search', 'Search online'],
-                ['link', 'From a link'],
-                ['folder', 'From this machine'],
-              ] as const
-            ).map(([key, text]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={source === key}
-                className={source === key ? 'active' : ''}
-                onClick={() => setSource(key)}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
+      <header className="page-head">
+        <div>
+          <h1>Skills &amp; MCP Tools</h1>
+          <p className="muted">
+            Create, edit, test, and version agent skills directly in Skill Studio, or install from
+            GitHub &amp; skills.sh.
+          </p>
         </div>
-        {source !== 'folder' ? (
-          <OnlineInstall key={source} mode={source} onInstalled={load} />
-        ) : (
-          <form onSubmit={(e) => void install(e)}>
-            <p className="muted small">
-              A skill is a folder with a SKILL.md. Gantrix copies it and records a checksum, so
-              later edits to your folder don't change what runs. Bump the version to update it.
-            </p>
-            <div className="row-actions">
-              <input
-                className="grow mono"
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                placeholder="/Users/you/skills/web-researcher"
-                required
-              />
-              <button type="submit" className="primary">
-                Install
-              </button>
+        <div className="row-actions" style={{ marginTop: 0 }}>
+          <button type="button" className="ghost small" onClick={() => setShowInstall((v) => !v)}>
+            <Icon name="globe" size={14} />{' '}
+            {showInstall ? 'Hide Online Search' : 'Install Online / Folder'}
+          </button>
+          <button
+            type="button"
+            className="primary small"
+            onClick={() => {
+              setEditing(null);
+              setStudioOpen(true);
+            }}
+          >
+            <Icon name="plus" size={14} /> Create Skill
+          </button>
+        </div>
+      </header>
+
+      {notice && (
+        <p className="ok-note" role="status">
+          <Icon name="check" size={14} /> {notice}
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {studioOpen && (
+        <SkillStudio
+          key={editing?.id ?? 'new'}
+          editing={editing}
+          onSaved={(msg) => {
+            setNotice(msg);
+            setStudioOpen(false);
+            setEditing(null);
+            load();
+          }}
+          onClose={() => {
+            setStudioOpen(false);
+            setEditing(null);
+          }}
+        />
+      )}
+
+      {updates.length > 0 && (
+        <section className="card" aria-label="Bundled skill updates">
+          <div className="card-head">
+            <h2>
+              <Icon name="sparkles" size={14} /> Starter Skill Updates ({updates.length})
+            </h2>
+            <span className="muted small">
+              Upgrades auto-migrate attached agents to the new checksummed version.
+            </span>
+          </div>
+          <ul className="cards">
+            {updates.map((u) => (
+              <li key={u.name} className="item">
+                <div className="item-head">
+                  <strong>{u.name}</strong>
+                  <span className="pill s-running">
+                    {u.action === 'update'
+                      ? `v${u.installedVersion} → v${u.availableVersion}`
+                      : `New · v${u.availableVersion}`}
+                  </span>
+                  <button
+                    type="button"
+                    className="primary small push"
+                    disabled={upgrading === u.name}
+                    onClick={() => void upgradeBundled(u)}
+                  >
+                    {upgrading === u.name
+                      ? 'Updating…'
+                      : u.action === 'update'
+                        ? 'Update'
+                        : 'Install'}
+                  </button>
+                </div>
+                <p className="muted small">{u.description}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {showInstall && (
+        <section className="card">
+          <div className="card-head">
+            <h2>Install a skill</h2>
+            <div className="segmented small-seg" role="tablist" aria-label="Where from">
+              {(
+                [
+                  ['search', 'Search online'],
+                  ['link', 'From a link'],
+                  ['folder', 'From this machine'],
+                ] as const
+              ).map(([key, text]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={source === key}
+                  className={source === key ? 'active' : ''}
+                  onClick={() => setSource(key)}
+                >
+                  {text}
+                </button>
+              ))}
             </div>
-          </form>
-        )}
-        {error && <p className="error">{error}</p>}
-      </section>
+          </div>
+          {source !== 'folder' ? (
+            <OnlineInstall key={source} mode={source} onInstalled={load} />
+          ) : (
+            <form onSubmit={(e) => void install(e)}>
+              <p className="muted small">
+                Paste an absolute path to a folder containing <code>SKILL.md</code>.
+              </p>
+              <div className="row-actions">
+                <input
+                  className="grow mono"
+                  value={path}
+                  onChange={(e) => setPath(e.target.value)}
+                  placeholder="/Users/you/skills/web-researcher"
+                  required
+                />
+                <button type="submit" className="primary">
+                  Install
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
       <section className="card">
-        <h2>Skills</h2>
-        {!skills.length && <p className="muted">No skills installed.</p>}
+        <h2>Installed Skills ({skills.length})</h2>
+        {!skills.length && <p className="muted">No skills installed yet.</p>}
         <ul className="cards">
           {skills.map((s) => (
             <li key={s.id} className="item">
               <div className="item-head">
                 <strong>{s.name}</strong>
                 <span className="muted mono small">v{s.version}</span>
+                <button type="button" className="ghost small push" onClick={() => void openEdit(s)}>
+                  <Icon name="edit" size={12} /> Edit
+                </button>
                 <button type="button" className="ghost danger small" onClick={() => void remove(s)}>
                   Remove
                 </button>

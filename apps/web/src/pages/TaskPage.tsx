@@ -91,6 +91,20 @@ export function Files({ taskId, version }: { taskId: string; version: number }) 
   );
 }
 
+function LiveDuration({
+  createdAt,
+  finishedAt,
+  active,
+}: {
+  createdAt: string;
+  finishedAt: string | null;
+  active: boolean;
+}) {
+  const now = useNow(1000, active);
+  const end = finishedAt ? Date.parse(finishedAt) : now;
+  return <>{duration(end - Date.parse(createdAt))}</>;
+}
+
 const ACTIVE_STEP: ReadonlySet<StepStatus> = new Set(['running', 'judging']);
 
 function agentStateOf(statuses: StepStatus[]): AgentState {
@@ -113,7 +127,8 @@ export function TaskPage({ id }: { id: string }) {
   const [chatWith, setChatWith] = useState<'team' | 'owner'>('team');
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const [extendError, setExtendError] = useState('');
-  const now = useNow(1000, Boolean(task && !isTerminal(task.status)));
+  // Slow 15s tick for inspector elapsed minutes; live second-by-second clock is isolated in <LiveDuration>.
+  const now = useNow(15_000, Boolean(task && !isTerminal(task.status) && inspectorOpen));
 
   useEffect(() => {
     const onToggle = () => setInspectorOpen((v) => !v);
@@ -232,7 +247,11 @@ export function TaskPage({ id }: { id: string }) {
               <StatusPill status={task.status} />
               <span className="muted small mono">
                 {doneCount}/{current.length} tasks · {task.tokensUsed.toLocaleString()} tok ·{' '}
-                {duration(end - Date.parse(task.createdAt))}
+                <LiveDuration
+                  createdAt={task.createdAt}
+                  finishedAt={task.finishedAt}
+                  active={!isTerminal(task.status)}
+                />
                 {!task.budget.keepGoing ? ` / ${task.budget.maxMinutes}m` : ''}
               </span>
             </div>

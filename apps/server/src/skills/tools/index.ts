@@ -10,6 +10,8 @@ import { webFetchTool } from './web.ts';
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   'read_file',
   'write_file',
+  'edit_file',
+  'search_files',
   'list_files',
   'web_fetch',
   'shell',

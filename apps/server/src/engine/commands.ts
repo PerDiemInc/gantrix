@@ -126,7 +126,10 @@ export async function cancelTask(deps: EngineDeps, taskId: string): Promise<bool
     if (row) await emit(tx, taskId, { type: 'task.status', status: 'cancelled' });
     return Boolean(row);
   });
-  if (cancelled) await deps.queues.tick(taskId);
+  if (cancelled) {
+    await deps.cancelBus?.publish(taskId);
+    await deps.queues.tick(taskId);
+  }
   return cancelled;
 }
 
@@ -541,7 +544,10 @@ export async function stopTask(deps: EngineDeps, taskId: string): Promise<boolea
     }
     return Boolean(row);
   });
-  if (stopped) await deps.queues.tick(taskId);
+  if (stopped) {
+    await deps.cancelBus?.publish(taskId);
+    await deps.queues.tick(taskId);
+  }
   return stopped;
 }
 

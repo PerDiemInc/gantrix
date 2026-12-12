@@ -12,9 +12,15 @@ import { parseHash } from '../../src/hooks.ts';
 import { ConnectionsPage } from '../../src/pages/ConnectionsPage.tsx';
 import { MeetingsPage } from '../../src/pages/MeetingsPage.tsx';
 import { NewProject } from '../../src/pages/ProjectsPage.tsx';
+import { SkillsPage } from '../../src/pages/SkillsPage.tsx';
 import { nextThemeMode, resolveTheme } from '../../src/theme.ts';
 import { buildCommands, filterCommands } from '../../src/utils/commands.ts';
 import { buildFileTree } from '../../src/utils/file-tree.ts';
+import {
+  patchTaskFromEvent,
+  shouldRefetchTask,
+  shouldRefetchTaskList,
+} from '../../src/utils/stream-patch.ts';
 import { computeLineDiff, highlightCodeLine } from '../../src/utils/syntax.ts';
 import {
   createRoom,
@@ -247,5 +253,51 @@ describe('T3 UI component render smoke tests', () => {
     expect(launchHtml).toContain('Start a new multi-agent thread');
     expect(launchHtml).toContain('Launch Thread');
     expect(launchHtml).toContain('Web Build Squad');
+
+    const skillsHtml = renderToStaticMarkup(createElement(SkillsPage));
+    expect(skillsHtml).toContain('Skills &amp; MCP Tools');
+    expect(skillsHtml).toContain('Create Skill');
+  });
+});
+
+describe('Incremental SSE stream patching', () => {
+  it('patches step and task statuses in place and skips refetches for noisy tool calls', () => {
+    const task = {
+      id: 't1',
+      status: 'running',
+      finishedAt: null,
+      agentIds: null,
+      steps: [{ id: 's1', status: 'queued', attempt: 1, startedAt: null, finishedAt: null }],
+      approvals: [],
+    } as unknown as Parameters<typeof patchTaskFromEvent>[0];
+
+    const toolEvent = {
+      id: 1,
+      taskId: 't1',
+      at: '2026-12-12T00:00:00Z',
+      type: 'step.tool_call' as const,
+      stepId: 's1',
+      tool: 'read_file',
+      summary: '{}',
+      autoApproved: true,
+    };
+    expect(shouldRefetchTask(toolEvent)).toBe(false);
+    expect(shouldRefetchTaskList(toolEvent)).toBe(false);
+
+    const runningEvent = {
+      id: 2,
+      taskId: 't1',
+      at: '2026-12-12T00:00:01Z',
+      type: 'step.status' as const,
+      stepId: 's1',
+      key: 'step_1',
+      status: 'running' as const,
+      attempt: 1,
+    };
+    const patched = patchTaskFromEvent(task, runningEvent);
+    expect(patched.steps[0]?.status).toBe('running');
+    expect(patched.steps[0]?.startedAt).toBe('2026-12-12T00:00:01Z');
+    expect(shouldRefetchTask(runningEvent)).toBe(false);
+    expect(shouldRefetchTaskList(runningEvent)).toBe(true);
   });
 });

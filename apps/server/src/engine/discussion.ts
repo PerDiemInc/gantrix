@@ -162,6 +162,82 @@ export async function discuss(
 }
 
 /**
+ * Streaming version of `discuss`: calls `onChunk` with token deltas as the model generates,
+ * then saves both user and owner turns once the full answer completes.
+ */
+export async function discussStream(
+  deps: EngineDeps,
+  task: Task,
+  text: string,
+  onChunk: (delta: string) => void,
+  signal?: AbortSignal,
+): Promise<{ messages: DiscussionMessageDto[]; startedOllama: boolean }> {
+  const { db, config } = deps;
+  const question = text.trim();
+  const [owner, facts, earlier] = await Promise.all([
+    ownerOf(db, task),
+    projectFacts(db, task, true),
+    db
+      .select()
+      .from(projectDiscussion)
+      .where(eq(projectDiscussion.taskId, task.id))
+      .orderBy(desc(projectDiscussion.createdAt), desc(projectDiscussion.id))
+      .limit(HISTORY_TURNS),
+  ]);
+  const spec = await resolveModelSpec(db, null);
+  const startedOllama = await ensureModelServer(deps, spec);
+  const model = createChatModel(spec, 'planner', modelDefaults(config));
+  const combined = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(ANSWER_TIMEOUT_MS)])
+    : AbortSignal.timeout(ANSWER_TIMEOUT_MS);
+  const stream = await model.stream(
+    [
+      new SystemMessage(
+        `${SYSTEM(owner.name, owner.agent?.description ? clip(owner.agent.description, 200) : '')}\n\nFacts:\n${facts}`,
+      ),
+      ...discussionTurns(earlier.reverse(), question),
+    ],
+    { signal: combined },
+  );
+  let raw = '';
+  let emitted = '';
+  for await (const chunk of stream) {
+    if (combined.aborted) break;
+    const part =
+      typeof chunk.content === 'string'
+        ? chunk.content
+        : chunk.content
+            .map((p) =>
+              typeof p === 'object' && 'text' in p && typeof p.text === 'string' ? p.text : '',
+            )
+            .join('');
+    if (!part) continue;
+    raw += part;
+    // Don't stream unclosed <think> blocks to the user
+    if (raw.includes('<think>') && !raw.includes('</think>')) continue;
+    const clean = stripThinking(raw);
+    if (clean.length > emitted.length) {
+      onChunk(clean.slice(emitted.length));
+      emitted = clean;
+    }
+  }
+  const reply = stripThinking(raw);
+  if (!reply) throw new Error('The model sent an empty answer.');
+  const saved = await db.transaction(async (tx) => {
+    const [asked] = await tx
+      .insert(projectDiscussion)
+      .values({ taskId: task.id, role: 'user', text: question })
+      .returning();
+    const [answered] = await tx
+      .insert(projectDiscussion)
+      .values({ taskId: task.id, role: 'owner', text: reply })
+      .returning();
+    return [asked, answered];
+  });
+  return { messages: saved.flatMap((m) => (m ? [toDto(m)] : [])), startedOllama };
+}
+
+/**
  * When the model is on Ollama, makes sure it is running (starting it if it is on this machine and
  * is not), and that the model has been downloaded, so the person gets a fix instead of "fetch
  * failed". Returns whether Ollama had to be started. Other kinds of model are left alone.
