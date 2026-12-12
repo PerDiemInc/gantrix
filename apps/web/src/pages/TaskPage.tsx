@@ -2,8 +2,6 @@ import { isTerminal, type StepStatus, type StreamEvent } from '@gantrix/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { FilePreview, previewKind } from '../components/FilePreview.tsx';
-import { Gallery } from '../components/Gallery.tsx';
-import { Gantt } from '../components/Gantt.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Meeting } from '../components/Meeting.tsx';
 import { OwnerChat } from '../components/OwnerChat.tsx';
@@ -13,61 +11,11 @@ import {
   ProjectName,
   SlackSwitch,
 } from '../components/ProjectControls.tsx';
-import { TaskBoard, TaskDialog, TeamPanel } from '../components/ProjectTeam.tsx';
-import { PrScanSettings } from '../components/PrScanSettings.tsx';
-import { QuestionCard } from '../components/QuestionCard.tsx';
-import { type AgentState, StatusPill, TaskProgress } from '../components/ui.tsx';
+import { TaskDialog } from '../components/ProjectTeam.tsx';
+import { type AgentState, Avatar, StatusPill } from '../components/ui.tsx';
+import { type InspectorTab, WorkspaceInspector } from '../components/WorkspaceInspector.tsx';
 import { duration, label, short } from '../format.ts';
 import { useAgents, useNow, useTask } from '../hooks.ts';
-
-function Meter({
-  name,
-  used,
-  max,
-  unit = '',
-}: {
-  name: string;
-  used: number;
-  /** null = no limit (the project keeps going). */
-  max: number | null;
-  unit?: string;
-}) {
-  const pct = max === null ? 0 : Math.min(100, (used / max) * 100);
-  return (
-    <div className="meter">
-      <div className="meter-head">
-        <span>{name}</span>
-        <span className="num">
-          {used.toLocaleString()}
-          {unit}
-          {max === null ? ' · no limit' : ` / ${max.toLocaleString()}${unit}`}
-        </span>
-      </div>
-      {max !== null && (
-        <div
-          className="meter-track"
-          role="progressbar"
-          aria-label={name}
-          aria-valuemin={0}
-          aria-valuemax={max}
-          aria-valuenow={used}
-        >
-          <div className={`meter-fill ${pct > 85 ? 'hot' : ''}`} style={{ width: `${pct}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-const _ACTIVE: ReadonlySet<StepStatus> = new Set([
-  'running',
-  'judging',
-  'awaiting_approval',
-  'delegating',
-  'queued',
-]);
-const _stateOf = (status: StepStatus): AgentState =>
-  status === 'awaiting_approval' ? 'waiting' : status === 'queued' ? 'queued' : 'working';
 
 export function eventText(e: StreamEvent, keys: Map<string, string>): string {
   switch (e.type) {
@@ -143,40 +91,80 @@ export function Files({ taskId, version }: { taskId: string; version: number }) 
   );
 }
 
+function LiveDuration({
+  createdAt,
+  finishedAt,
+  active,
+}: {
+  createdAt: string;
+  finishedAt: string | null;
+  active: boolean;
+}) {
+  const now = useNow(1000, active);
+  const end = finishedAt ? Date.parse(finishedAt) : now;
+  return <>{duration(end - Date.parse(createdAt))}</>;
+}
+
+const ACTIVE_STEP: ReadonlySet<StepStatus> = new Set(['running', 'judging']);
+
+function agentStateOf(statuses: StepStatus[]): AgentState {
+  if (statuses.some((s) => ACTIVE_STEP.has(s))) return 'working';
+  if (statuses.includes('awaiting_approval')) return 'waiting';
+  if (statuses.includes('queued')) return 'queued';
+  if (statuses.length && statuses.every((s) => s === 'succeeded')) return 'done';
+  return 'idle';
+}
+
 export function TaskPage({ id }: { id: string }) {
   const { task, events, error, reload } = useTask(id);
   const agents = useAgents();
-  const [selected, setSelected] = useState<string | null>(null);
-  const [view, setView] = useState<'board' | 'timeline'>('board');
-  const [showOld, setShowOld] = useState(false);
+  const [selectedStep, setSelectedStep] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('board');
   const [raw, setRaw] = useState(false);
-  const [tab, setTab] = useState<'progress' | 'chat' | 'files'>('progress');
   const [chatTarget, setChatTarget] = useState('');
-  // Who the chat panel is with: the team (notes that steer it) or the owner (status questions).
   const [chatWith, setChatWith] = useState<'team' | 'owner'>('team');
+  const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const [extendError, setExtendError] = useState('');
-  const now = useNow(1000, Boolean(task && !isTerminal(task.status)));
+  // Slow 15s tick for inspector elapsed minutes; live second-by-second clock is isolated in <LiveDuration>.
+  const now = useNow(15_000, Boolean(task && !isTerminal(task.status) && inspectorOpen));
+
+  useEffect(() => {
+    const onToggle = () => setInspectorOpen((v) => !v);
+    window.addEventListener('gantrix:toggle-inspector', onToggle);
+    return () => window.removeEventListener('gantrix:toggle-inspector', onToggle);
+  }, []);
 
   if (error) {
     return (
-      <p className="error" role="alert">
-        {error.message}
-      </p>
+      <div className="ws-main-page">
+        <p className="error" role="alert">
+          {error.message}
+        </p>
+      </div>
     );
   }
   if (!task) return <div className="skeleton page-skeleton" aria-busy="true" />;
 
   const current = task.steps.filter((s) => s.status !== 'superseded');
-  const steps = showOld ? task.steps : current;
   const keys = new Map(task.steps.map((s) => [s.id, s.key]));
-  const step = task.steps.find((s) => s.id === selected);
+  const step = task.steps.find((s) => s.id === selectedStep);
   const pending = task.approvals.filter((a) => a.status === 'pending');
-  const counts: Partial<Record<StepStatus, number>> = {};
-  for (const s of current) counts[s.status] = (counts[s.status] ?? 0) + 1;
+  const doneCount = current.filter((s) => s.status === 'succeeded').length;
   const end = task.finishedAt ? Date.parse(task.finishedAt) : now;
   const elapsedMin = task.startedAt
     ? Math.floor((end - Date.parse(task.startedAt) - task.pausedMs) / 60_000)
     : 0;
+
+  const teamIds = task.agentIds?.length
+    ? task.agentIds
+    : [...new Set(current.flatMap((s) => (s.agentId ? [s.agentId] : [])))];
+  const teamMembers = teamIds.flatMap((aid) => {
+    const a = agents.get(aid);
+    return a ? [a] : [];
+  });
+
   const decide = async (approvalId: string, approved: boolean) => {
     await api.post(`/api/approvals/${approvalId}`, { approved });
     reload();
@@ -208,349 +196,229 @@ export function TaskPage({ id }: { id: string }) {
   const message = (stepId: string) => {
     setChatTarget(stepId);
     setChatWith('team');
-    setTab('chat');
-    document.getElementById('chat')?.scrollIntoView({ block: 'nearest' });
+    document.getElementById('chat-text')?.focus();
+  };
+  const openFileInInspector = (path: string) => {
+    setSelectedFile(path);
+    setInspectorTab('files');
+    setInspectorOpen(true);
+  };
+  const handleSlash = (cmd: string): boolean => {
+    const clean = cmd.trim().toLowerCase();
+    if (clean === '/stop') {
+      void control('stop');
+      return true;
+    }
+    if (clean === '/resume') {
+      void control('resume');
+      return true;
+    }
+    if (clean === '/board' || clean === '/timeline') {
+      setInspectorTab('board');
+      setInspectorOpen(true);
+      return true;
+    }
+    if (clean === '/files' || clean === '/diff') {
+      setInspectorTab('files');
+      setInspectorOpen(true);
+      return true;
+    }
+    if (clean === '/preview') {
+      setInspectorTab('preview');
+      setInspectorOpen(true);
+      return true;
+    }
+    if (clean === '/team') {
+      setInspectorTab('team');
+      setInspectorOpen(true);
+      return true;
+    }
+    return false;
   };
 
   return (
-    <div className={`project-page tab-${tab}`}>
-      <header className="project-header">
-        <a className="back small" href="#/projects">
-          <Icon name="arrowLeft" size={14} /> Projects
-        </a>
-        <div className="project-title">
-          <div>
-            <div className="muted small tabular">
-              project {short(task.id)} · plan v{task.plans.length || '–'} ·{' '}
-              {duration(end - Date.parse(task.createdAt))}
-            </div>
-            <ProjectName task={task} onChange={reload} />
-            {task.description && <p className="project-description">{task.description}</p>}
-            <details className="project-goal" open={!task.name && !task.description}>
-              <summary className="small">Goal</summary>
-              <p className="project-goal-text">{task.goal}</p>
-            </details>
-          </div>
-          <div className="task-actions">
-            {!task.approveAll && (
-              <span className="pill big ask" title="Risky tool calls wait for your approval">
-                <Icon name="hand" size={14} /> asks first
+    <div className={`t3-project-workspace${inspectorOpen ? ' with-inspector' : ''}`}>
+      <div className="t3-thread-column">
+        {/* Compact Sticky Telemetry Header (#8) */}
+        <header className="t3-sticky-header">
+          <div className="t3-header-top">
+            <div className="t3-header-title-wrap">
+              <ProjectName task={task} onChange={reload} />
+              <StatusPill status={task.status} />
+              <span className="muted small mono">
+                {doneCount}/{current.length} tasks · {task.tokensUsed.toLocaleString()} tok ·{' '}
+                <LiveDuration
+                  createdAt={task.createdAt}
+                  finishedAt={task.finishedAt}
+                  active={!isTerminal(task.status)}
+                />
+                {!task.budget.keepGoing ? ` / ${task.budget.maxMinutes}m` : ''}
               </span>
-            )}
-            <StatusPill status={task.status} big />
-            {events.some((e) => e.type === 'step.tool_call' && e.tool === 'deploy_site') && (
-              <a
-                className="button ghost"
-                href={`${location.protocol}//${location.hostname}:4702/`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Icon name="play" size={14} /> Open deployed site
-              </a>
-            )}
-            <a className="button ghost" href={`#/projects/${task.id}/logs`}>
-              <Icon name="list" size={14} /> Logs
-            </a>
-            <SlackSwitch task={task} onChange={reload} />
-            {(!isTerminal(task.status) || task.status === 'needs_attention') && (
-              <KeepGoingSwitch task={task} onChange={reload} />
-            )}
-            {!isTerminal(task.status) && (
-              <>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => void control('stop')}
-                  title="Pause it: running tasks stop within seconds; resume any time"
-                >
-                  <Icon name="pause" size={14} /> Stop
-                </button>
-                <button type="button" className="ghost danger" onClick={() => void cancel()}>
-                  <Icon name="stop" size={14} /> Cancel
-                </button>
-              </>
-            )}
-            {stoppedByYou && (
-              <button type="button" className="primary" onClick={() => void control('resume')}>
-                <Icon name="play" size={14} /> Resume
-              </button>
-            )}
-            {isTerminal(task.status) && <DeleteProject task={task} />}
-          </div>
-        </div>
-        <div className="project-summary">
-          <TaskProgress counts={counts} stopped={isTerminal(task.status)} />
-          <div className="meters">
-            <Meter
-              name="Tokens"
-              used={task.tokensUsed}
-              max={task.budget.keepGoing ? null : task.budget.maxTokens}
-            />
-            <Meter
-              name="Time"
-              used={elapsedMin}
-              max={task.budget.keepGoing ? null : task.budget.maxMinutes}
-              unit=" min"
-            />
-            <Meter
-              name="Replans"
-              used={task.replans}
-              max={task.budget.keepGoing ? null : task.budget.maxReplans}
-            />
-          </div>
-          {(task.liveCheck || task.shellEnvNames?.length) && (
-            <p className="muted small project-deploy">
-              {task.liveCheck && 'Done only when the deployed site answers. '}
-              {task.shellEnvNames?.length
-                ? `Shell commands get ${task.shellEnvNames.join(', ')}.`
-                : ''}
-            </p>
-          )}
-          {(!isTerminal(task.status) || task.status === 'needs_attention') &&
-            !task.budget.keepGoing && (
-              <fieldset className="extend">
-                <legend className="muted small">Add time</legend>
-                {[15, 30, 60].map((m) => (
+            </div>
+
+            <div className="t3-header-actions">
+              <SlackSwitch task={task} onChange={reload} />
+              {(!isTerminal(task.status) || task.status === 'needs_attention') && (
+                <KeepGoingSwitch task={task} onChange={reload} />
+              )}
+              {!isTerminal(task.status) && (
+                <>
                   <button
-                    key={m}
                     type="button"
                     className="ghost small"
-                    onClick={() => void extend({ minutes: m })}
+                    onClick={() => void control('stop')}
+                    title="Pause project"
                   >
-                    +{m < 60 ? `${m} min` : '1 h'}
+                    <Icon name="pause" size={13} /> Stop
                   </button>
-                ))}
-              </fieldset>
-            )}
-        </div>
-        {task.status === 'needs_attention' && !stoppedByYou && (
-          <section className="resume" aria-label="Continue the project">
-            <p>
-              <Icon name="alert" /> <b>Stopped:</b> {task.error ?? 'it needs your attention.'} Add
-              budget to continue where it stopped; finished work is kept.
-            </p>
-            <div className="row-actions">
-              <button
-                type="button"
-                className="primary"
-                onClick={() => void extend({ minutes: 30, tokens: 100_000, replans: 2 })}
-              >
-                <Icon name="play" size={14} /> Continue: +30 min, +100k tokens, +2 replans
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                onClick={() => void extend({ minutes: 60, tokens: 200_000, replans: 3 })}
-              >
-                +1 h, +200k tokens, +3 replans
-              </button>
-            </div>
-          </section>
-        )}
-        {task.error && task.status !== 'needs_attention' && (
-          <p className="error" role="alert">
-            {task.error}
-          </p>
-        )}
-        {extendError && (
-          <p className="error" role="alert">
-            {extendError}
-          </p>
-        )}
-        {task.result && (
-          <details className="result" open>
-            <summary>
-              <Icon name="check" size={14} /> Result
-            </summary>
-            <pre className="output">{task.result}</pre>
-          </details>
-        )}
-      </header>
-      <PrScanSettings key={task.id} taskId={task.id} />
-
-      <div className="segmented tabs-mobile" role="tablist" aria-label="Project views">
-        {(
-          [
-            ['progress', 'Progress'],
-            ['chat', 'Chat'],
-            ['files', 'Files'],
-          ] as const
-        ).map(([key, text]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            className={tab === key ? 'active' : ''}
-            onClick={() => setTab(key)}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-
-      <div className="project-body">
-        <div className="project-main">
-          <div className="panel-progress stack">
-            {pending.map((a) =>
-              a.tool === 'ask_user' ? (
-                <QuestionCard
-                  key={a.id}
-                  id={a.id}
-                  taskId={task.id}
-                  stepId={a.stepId}
-                  who={`${(() => {
-                    const st = task.steps.find((x) => x.id === a.stepId);
-                    return (st?.agentId && agents.get(st.agentId)?.name) || 'An agent';
-                  })()} · ${keys.get(a.stepId) ?? 'task'}`}
-                  args={a.args}
-                  onDone={reload}
-                />
-              ) : (
-                <section key={a.id} className="approval" aria-label="Approval needed">
-                  <div>
-                    <p>
-                      <Icon name="hand" /> <strong>{keys.get(a.stepId) ?? 'A task'}</strong> wants
-                      to run <code>{a.tool}</code>
-                    </p>
-                    <pre className="args">{JSON.stringify(a.args, null, 2)}</pre>
-                  </div>
-                  <div className="approval-actions">
-                    <button
-                      type="button"
-                      className="primary"
-                      onClick={() => void decide(a.id, true)}
-                    >
-                      <Icon name="check" size={14} /> Approve
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost danger"
-                      onClick={() => void decide(a.id, false)}
-                    >
-                      <Icon name="x" size={14} /> Deny
-                    </button>
-                  </div>
-                </section>
-              ),
-            )}
-
-            <TeamPanel
-              task={task}
-              agents={agents}
-              now={now}
-              onMessage={message}
-              onOpenTask={setSelected}
-            />
-
-            <section className="card" aria-labelledby="tasks-title">
-              <div className="card-head">
-                <h2 id="tasks-title">Tasks</h2>
-                <div className="segmented small-seg" role="tablist" aria-label="Task view">
-                  {(['board', 'timeline'] as const).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="tab"
-                      aria-selected={view === v}
-                      className={view === v ? 'active' : ''}
-                      onClick={() => setView(v)}
-                    >
-                      {v === 'board' ? 'Board' : 'Timeline'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {!steps.length ? (
-                <p className="muted">
-                  {isTerminal(task.status)
-                    ? 'It stopped before the planner split the goal into tasks.'
-                    : 'The planner is splitting the goal into tasks…'}
-                </p>
-              ) : view === 'board' ? (
-                <TaskBoard steps={current} agents={agents} onOpen={setSelected} />
-              ) : (
-                <>
-                  <label className="toggle">
-                    <input
-                      type="checkbox"
-                      checked={showOld}
-                      onChange={(e) => setShowOld(e.target.checked)}
-                    />{' '}
-                    show replaced tasks
-                  </label>
-                  <Gantt
-                    steps={steps}
-                    agents={agents}
-                    finishedAt={task.finishedAt}
-                    selected={selected}
-                    onSelect={(s) => setSelected(s)}
-                  />
+                  <button
+                    type="button"
+                    className="ghost danger small"
+                    onClick={() => void cancel()}
+                  >
+                    <Icon name="stop" size={13} /> Cancel
+                  </button>
                 </>
               )}
-              <p className="muted small">Click a task to see it, change it or run it again.</p>
-            </section>
-            {step && (
-              <TaskDialog
-                key={step.id}
-                task={task}
-                step={step}
-                agents={agents}
-                onClose={() => setSelected(null)}
-                onMessage={message}
-              />
-            )}
-          </div>
-
-          <div className="panel-files stack">
-            <Gallery
-              taskId={task.id}
-              version={task.steps.filter((s) => s.status === 'succeeded').length + events.length}
-            />
-            <section className="card">
-              <h2>Files</h2>
-              <p className="muted mono small">{task.workspacePath}</p>
-              <Files
-                taskId={task.id}
-                version={task.steps.filter((s) => s.status === 'succeeded').length}
-              />
-            </section>
-          </div>
-        </div>
-
-        <aside className="card chat-panel panel-chat" id="chat" aria-label="Project chat">
-          <div className="card-head">
-            <h2 className="sr-only">Chat</h2>
-            <div className="segmented small-seg" role="tablist" aria-label="Who to talk to">
-              {(
-                [
-                  ['team', 'Team'],
-                  ['owner', 'Owner'],
-                ] as const
-              ).map(([key, text]) => (
+              {stoppedByYou && (
                 <button
-                  key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={chatWith === key}
-                  className={chatWith === key ? 'active' : ''}
-                  onClick={() => setChatWith(key)}
+                  className="primary small"
+                  onClick={() => void control('resume')}
                 >
-                  <Icon name="chat" size={14} /> {text}
+                  <Icon name="play" size={13} /> Resume
                 </button>
-              ))}
+              )}
+              {isTerminal(task.status) && <DeleteProject task={task} />}
+              <button
+                type="button"
+                className={`ghost small${inspectorOpen ? ' active' : ''}`}
+                onClick={() => setInspectorOpen((v) => !v)}
+                title="Toggle right inspector (⌘J)"
+              >
+                <Icon name="panelRight" size={14} /> Inspector
+              </button>
             </div>
-            {chatWith === 'team' && (
-              <label className="toggle">
-                <input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} />{' '}
-                raw events
-              </label>
-            )}
           </div>
+
+          {/* Live Team Presence Strip + Chat Mode Tabs */}
+          <div className="t3-presence-bar">
+            <div className="segmented tiny-seg" role="tablist" aria-label="Conversation view">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chatWith === 'team' && !raw}
+                className={chatWith === 'team' && !raw ? 'active' : ''}
+                onClick={() => {
+                  setChatWith('team');
+                  setRaw(false);
+                }}
+              >
+                <Icon name="chat" size={12} /> Team Stream
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chatWith === 'owner'}
+                className={chatWith === 'owner' ? 'active' : ''}
+                onClick={() => setChatWith('owner')}
+              >
+                <Icon name="bot" size={12} /> Ask Owner
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={chatWith === 'team' && raw}
+                className={chatWith === 'team' && raw ? 'active' : ''}
+                onClick={() => {
+                  setChatWith('team');
+                  setRaw(true);
+                }}
+              >
+                <Icon name="list" size={12} /> Raw Events
+              </button>
+            </div>
+
+            {teamMembers.length > 0 && (
+              <div className="t3-presence-avatars">
+                {teamMembers.map((a) => {
+                  const mine = current.filter((s) => s.agentId === a.id);
+                  const st = agentStateOf(mine.map((s) => s.status));
+                  const busyStep = mine.find((s) => ACTIVE_STEP.has(s.status));
+                  const filtered = agentFilter === a.name;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={`presence-pill${filtered ? ' active' : ''}`}
+                      onClick={() => setAgentFilter(filtered ? null : a.name)}
+                      title={`${a.name} (${st})${busyStep ? ` · ${busyStep.title}` : ''} · Click to filter chat`}
+                    >
+                      <Avatar name={a.name} avatar={a.avatar} state={st} size={22} />
+                      <span className="small">{a.name}</span>
+                    </button>
+                  );
+                })}
+                {agentFilter && (
+                  <button type="button" className="link small" onClick={() => setAgentFilter(null)}>
+                    Clear filter
+                  </button>
+                )}
+              </div>
+            )}
+
+            <details className="t3-goal-popover push">
+              <summary className="small muted">Goal · {short(task.id)}</summary>
+              <div className="t3-goal-card">
+                {task.description && <p className="small">{task.description}</p>}
+                <p className="small muted" style={{ whiteSpace: 'pre-wrap' }}>
+                  {task.goal}
+                </p>
+                {!task.budget.keepGoing && (
+                  <p className="small muted mono">
+                    Time {elapsedMin}/{task.budget.maxMinutes}m · Tokens{' '}
+                    {task.tokensUsed.toLocaleString()}/{task.budget.maxTokens.toLocaleString()} ·
+                    Replans {task.replans}/{task.budget.maxReplans}
+                  </p>
+                )}
+              </div>
+            </details>
+          </div>
+
+          {task.status === 'needs_attention' && !stoppedByYou && (
+            <div className="t3-attention-strip">
+              <span className="small">
+                <Icon name="alert" size={13} /> <b>Stopped:</b> {task.error ?? 'Budget reached.'}
+              </span>
+              <button
+                type="button"
+                className="primary small"
+                onClick={() => void extend({ minutes: 30, tokens: 100_000, replans: 2 })}
+              >
+                +30m &amp; Continue
+              </button>
+            </div>
+          )}
+          {task.result && (
+            <details className="t3-result-strip">
+              <summary className="small">
+                <Icon name="check" size={13} /> Final Result
+              </summary>
+              <pre className="output">{task.result}</pre>
+            </details>
+          )}
+          {(extendError || (task.error && task.status !== 'needs_attention')) && (
+            <p className="error small" role="alert">
+              {extendError || task.error}
+            </p>
+          )}
+        </header>
+
+        <div className="t3-thread-body" id="chat">
           {chatWith === 'owner' ? (
             <OwnerChat taskId={task.id} />
           ) : raw ? (
-            <ol className="activity">
+            <ol className="activity t3-raw-events">
               {[...events].reverse().map((e) => (
                 <li key={e.id} className={`ev ev-${e.type.replace('.', '-')}`}>
                   <time className="num">{new Date(e.at).toLocaleTimeString()}</time>
@@ -565,10 +433,45 @@ export function TaskPage({ id }: { id: string }) {
               agentNames={agents}
               target={chatTarget}
               onTarget={setChatTarget}
+              pendingApprovals={pending}
+              onDecideApproval={(aid, ok) => void decide(aid, ok)}
+              onReload={reload}
+              onOpenFile={openFileInInspector}
+              onSlash={handleSlash}
+              agentFilter={agentFilter}
             />
           )}
-        </aside>
+        </div>
       </div>
+
+      {inspectorOpen && (
+        <WorkspaceInspector
+          task={task}
+          events={events}
+          agents={agents}
+          now={now}
+          tab={inspectorTab}
+          onTab={setInspectorTab}
+          selectedFile={selectedFile}
+          onSelectFile={setSelectedFile}
+          selectedStep={selectedStep}
+          onSelectStep={setSelectedStep}
+          onMessage={message}
+          onExtend={(add) => void extend(add)}
+          onClose={() => setInspectorOpen(false)}
+        />
+      )}
+
+      {step && (
+        <TaskDialog
+          key={step.id}
+          task={task}
+          step={step}
+          agents={agents}
+          onClose={() => setSelectedStep(null)}
+          onMessage={message}
+        />
+      )}
     </div>
   );
 }

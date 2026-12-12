@@ -6,6 +6,8 @@ import { Redis } from 'ioredis';
 import { loadConfig, removedEnvWarnings } from './config.ts';
 import { createDb } from './db/client.ts';
 import { tasks } from './db/schema.ts';
+import { createCancelBus } from './engine/cancel-bus.ts';
+import { ProviderConcurrencyPool } from './engine/concurrency.ts';
 import type { EngineDeps } from './engine/deps.ts';
 import { startJobRun } from './engine/job-runs.ts';
 import { onWorkJobFailed, runWorkJob } from './engine/jobs.ts';
@@ -20,6 +22,7 @@ import {
 } from './engine/queues.ts';
 import { buildSupervisor, tick } from './engine/supervisor.ts';
 import { startSettingsSync } from './settings.ts';
+import { closeAllMcpPools } from './skills/mcp.ts';
 
 const config = loadConfig();
 for (const warning of removedEnvWarnings()) console.warn(`Warning: ${warning}`);
@@ -33,25 +36,29 @@ const settingsSync = await startSettingsSync(db, config, {
   },
 });
 const connection = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null }); // BullMQ requires null
+const cancelBus = createCancelBus(config.REDIS_URL);
+const providerPool = new ProviderConcurrencyPool(config.GANTRIX_LLM_CONCURRENCY);
 const queues = createQueues(connection);
 const checkpointer = new PostgresSaver(pool, undefined, { schema: 'langgraph' });
-const deps: EngineDeps = { db, queues, checkpointer, config };
+const deps: EngineDeps = { db, queues, checkpointer, config, cancelBus, providerPool };
 const supervisor = buildSupervisor(deps);
 
 // One tick at a time across all tasks and worker processes: ticks are ~13 ms and never call a model.
 await queues.ticks.setGlobalConcurrency(1);
 
+const workerConcurrencyFor = (localSlots: number) => Math.max(localSlots * 4, 8);
 const tickWorker = new Worker<TickJob>(TICKS_QUEUE, (job) => tick(supervisor, job.data.taskId), {
   connection,
   concurrency: 1,
 });
 const workWorker = new Worker<WorkJob>(WORK_QUEUE, (job) => runWorkJob(deps, job.data), {
   connection,
-  concurrency: config.GANTRIX_LLM_CONCURRENCY,
+  concurrency: workerConcurrencyFor(config.GANTRIX_LLM_CONCURRENCY),
 });
 setConcurrency = (n) => {
-  workWorker.concurrency = n;
-  console.log(`Model slots: ${n}.`);
+  providerPool.setLocalLimit(n);
+  workWorker.concurrency = workerConcurrencyFor(n);
+  console.log(`Model slots: ${n} local (worker pool: ${workWorker.concurrency}).`);
 };
 // A job's cron schedule fired: start a run (skipped while the last run is still going).
 const scheduleWorker = new Worker<ScheduleJob>(
@@ -100,6 +107,8 @@ async function shutdown(signal: string) {
   }, SHUTDOWN_GRACE_MS).unref();
   settingsSync.stop();
   await Promise.all([tickWorker.close(), workWorker.close(), scheduleWorker.close()]);
+  await closeAllMcpPools();
+  await cancelBus.close();
   await queues.close();
   connection.disconnect();
   await pool.end();

@@ -1,6 +1,8 @@
 import { marked } from 'marked';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.ts';
+import { computeLineDiff, highlightCodeLine } from '../utils/syntax.ts';
+import { Icon } from './Icon.tsx';
 
 export type PreviewKind = 'markdown' | 'html' | 'image' | 'text';
 
@@ -93,13 +95,22 @@ async function markdownPage(taskId: string, path: string, text: string): Promise
   );
 }
 
+const previousSnapshots = new Map<string, string>();
+
 export function FilePreview({ taskId, path }: { taskId: string; path: string }) {
   const kind = previewKind(path);
-  const [mode, setMode] = useState<'preview' | 'source'>(kind === 'text' ? 'source' : 'preview');
+  const ext = path.toLowerCase().split('.').pop() ?? '';
+  const [mode, setMode] = useState<'preview' | 'source' | 'diff'>(
+    kind === 'text' ? 'source' : 'preview',
+  );
   const [source, setSource] = useState<string | null>(null);
+  const [prevSource, setPrevSource] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
   const [image, setImage] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const snapKey = `${taskId}:${path}`;
+  const lastTextRef = useRef<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -116,6 +127,14 @@ export function FilePreview({ taskId, path }: { taskId: string; path: string }) 
       }
       const text = await fileText(taskId, path);
       if (!live) return;
+      const prior = previousSnapshots.get(snapKey);
+      if (prior !== undefined && prior !== text) {
+        setPrevSource(prior);
+      } else {
+        setPrevSource(null);
+      }
+      previousSnapshots.set(snapKey, text);
+      lastTextRef.current = text;
       setSource(text);
       if (kind === 'markdown') setPage(await markdownPage(taskId, path, text));
       if (kind === 'html') setPage(await inlineAssets(taskId, path, text));
@@ -123,28 +142,72 @@ export function FilePreview({ taskId, path }: { taskId: string; path: string }) 
     return () => {
       live = false;
     };
-  }, [taskId, path, kind]);
+  }, [taskId, path, kind, snapKey]);
+
+  const highlightedLines = useMemo(() => {
+    if (source === null) return [];
+    return source.split('\n').map((line) => highlightCodeLine(line, ext));
+  }, [source, ext]);
+
+  const diffLines = useMemo(() => {
+    if (source === null) return [];
+    return computeLineDiff(prevSource ?? '', source);
+  }, [prevSource, source]);
+
+  const diffStats = useMemo(() => {
+    let adds = 0;
+    let dels = 0;
+    for (const d of diffLines) {
+      if (d.kind === 'add') adds++;
+      else if (d.kind === 'del') dels++;
+    }
+    return { adds, dels };
+  }, [diffLines]);
+
+  const copySource = () => {
+    if (source === null) return;
+    void navigator.clipboard?.writeText(source);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
 
   return (
     <div className="preview">
       <div className="preview-head">
-        <span className="mono small">{path}</span>
-        {(kind === 'markdown' || kind === 'html') && (
-          <div className="segmented small-seg" role="tablist" aria-label="View">
-            {(['preview', 'source'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                className={mode === m ? 'active' : ''}
-                onClick={() => setMode(m)}
-              >
-                {m === 'preview' ? 'Preview' : 'Source'}
-              </button>
-            ))}
-          </div>
-        )}
+        <span className="mono small preview-path" title={path}>
+          {path}
+        </span>
+        <div className="preview-head-actions">
+          {source !== null && (
+            <button
+              type="button"
+              className="ghost small"
+              onClick={copySource}
+              title="Copy file contents"
+            >
+              <Icon name={copied ? 'check' : 'copy'} size={12} /> {copied ? 'Copied' : 'Copy'}
+            </button>
+          )}
+          {kind !== 'image' && (
+            <div className="segmented tiny-seg" role="tablist" aria-label="View">
+              {(kind === 'markdown' || kind === 'html'
+                ? (['preview', 'source', 'diff'] as const)
+                : (['source', 'diff'] as const)
+              ).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === m}
+                  className={mode === m ? 'active' : ''}
+                  onClick={() => setMode(m)}
+                >
+                  {m === 'preview' ? 'Preview' : m === 'source' ? 'Code' : 'Diff'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       {error && (
         <p className="error" role="alert">
@@ -163,7 +226,51 @@ export function FilePreview({ taskId, path }: { taskId: string; path: string }) 
           referrerPolicy="no-referrer"
         />
       )}
-      {mode === 'source' && source !== null && <pre className="output">{source}</pre>}
+      {mode === 'source' && source !== null && (
+        <section className="code-viewer" aria-label={`Code for ${path}`}>
+          <table className="code-table mono">
+            <tbody>
+              {highlightedLines.map((html, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static line numbers
+                <tr key={i}>
+                  <td className="code-ln">{i + 1}</td>
+                  <td
+                    className="code-src"
+                    // biome-ignore lint/security/noDangerouslySetInnerHtml: highlightCodeLine escapes HTML entities
+                    dangerouslySetInnerHTML={{ __html: html }}
+                  />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+      {mode === 'diff' && source !== null && (
+        <section className="diff-viewer" aria-label={`Diff for ${path}`}>
+          <div className="diff-bar small mono">
+            <span className="diff-stat-add">+{diffStats.adds}</span>
+            <span className="diff-stat-del">-{diffStats.dels}</span>
+            <span className="muted">
+              {prevSource === null ? 'New file snapshot' : 'Changes since last check'}
+            </span>
+          </div>
+          <table className="code-table mono">
+            <tbody>
+              {diffLines.map((d, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: diff lines in order
+                <tr key={i} className={`diff-row diff-${d.kind}`}>
+                  <td className="code-ln">{d.oldNum ?? ''}</td>
+                  <td className="code-ln">{d.newNum ?? ''}</td>
+                  <td className="diff-sign">
+                    {d.kind === 'add' ? '+' : d.kind === 'del' ? '-' : ' '}
+                  </td>
+                  <td className="code-src">{d.text || ' '}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {!error && !image && !page && source === null && <p className="muted small">Loading…</p>}
     </div>
   );

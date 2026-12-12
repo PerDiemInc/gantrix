@@ -80,6 +80,39 @@ export interface SkillDto extends SkillRef {
   createdAt: string;
 }
 
+/** Full editable view of an installed skill (for Skill Studio). */
+export interface SkillDetailDto extends SkillDto {
+  instructions: string;
+  rawMarkdown: string;
+  files: string[];
+  estimatedTokens: number;
+  agentCount: number;
+}
+
+/** A bundled starter skill that can be newly installed or upgraded in one click. */
+export interface BundledSkillUpdateDto {
+  name: string;
+  description: string;
+  availableVersion: string;
+  installedId: string | null;
+  installedVersion: string | null;
+  action: 'install' | 'update';
+}
+
+export interface SkillDraftDto {
+  name: string;
+  description: string;
+  tools: string[];
+  instructions: string;
+}
+
+export interface SkillTestResultDto {
+  reply: string;
+  estimatedPromptTokens: number;
+  model: string;
+  ms: number;
+}
+
 /** Something worth knowing before installing a skill: what it can do on this machine. */
 export interface SkillReviewWarning {
   level: 'info' | 'caution';

@@ -1,6 +1,6 @@
 import type { DiscussionDto, DiscussionMessageDto, DiscussionReplyDto } from '@gantrix/shared';
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { api } from '../api.ts';
+import { api, getToken } from '../api.ts';
 import { chatMarkdown } from '../markdown.ts';
 import { Icon } from './Icon.tsx';
 import { Avatar } from './ui.tsx';
@@ -40,6 +40,7 @@ export function OwnerChat({ taskId }: { taskId: string }) {
   const [messages, setMessages] = useState<DiscussionMessageDto[]>([]);
   const [text, setText] = useState('');
   const [asking, setAsking] = useState('');
+  const [streaming, setStreaming] = useState('');
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [notice, setNotice] = useState('');
@@ -74,22 +75,81 @@ export function OwnerChat({ taskId }: { taskId: string }) {
     const q = question.trim();
     if (!q || asking) return;
     setAsking(q);
+    setStreaming('');
     setError('');
     setSlow(false);
-    // A local model can take a while to load, or Ollama may be starting: say so, not nothing.
     const timer = setTimeout(() => setSlow(true), 6_000);
     try {
-      const r = await api.post<DiscussionReplyDto>(`/api/tasks/${taskId}/discussion`, { text: q });
-      setMessages((list) => [...list, ...r.messages]);
-      if (r.startedOllama) setNotice("Ollama wasn't running, so Gantrix started it.");
-      setText('');
+      const response = await fetch(`/api/tasks/${taskId}/discussion/stream`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${getToken()}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ text: q }),
+      });
+      if (!response.ok || !response.body) {
+        const r = await api.post<DiscussionReplyDto>(`/api/tasks/${taskId}/discussion`, {
+          text: q,
+        });
+        setMessages((list) => [...list, ...r.messages]);
+        if (r.startedOllama) setNotice("Ollama wasn't running, so Gantrix started it.");
+        setText('');
+      } else {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let partial = '';
+        let finalReply: DiscussionReplyDto | null = null;
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+            let nl = buffer.indexOf('\n');
+            while (nl >= 0) {
+              const line = buffer.slice(0, nl).trim();
+              buffer = buffer.slice(nl + 1);
+              if (line) {
+                const item = JSON.parse(line) as {
+                  text?: string;
+                  error?: string;
+                  done?: boolean;
+                  messages?: DiscussionMessageDto[];
+                  startedOllama?: boolean;
+                };
+                if (item.error) throw new Error(item.error);
+                if (item.text) {
+                  partial += item.text;
+                  setStreaming(partial);
+                }
+                if (item.done && item.messages) {
+                  finalReply = {
+                    messages: item.messages,
+                    startedOllama: Boolean(item.startedOllama),
+                  };
+                }
+              }
+              nl = buffer.indexOf('\n');
+            }
+          }
+        } finally {
+          await reader.cancel().catch(() => undefined);
+          reader.releaseLock();
+        }
+        if (finalReply) {
+          setMessages((list) => [...list, ...finalReply.messages]);
+          if (finalReply.startedOllama) setNotice("Ollama wasn't running, so Gantrix started it.");
+          setText('');
+        }
+      }
     } catch (err) {
-      // Nothing was saved, so the question stays in the box to send again.
       setText(q);
       setError((err as Error).message);
     }
     clearTimeout(timer);
     setAsking('');
+    setStreaming('');
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -186,7 +246,24 @@ export function OwnerChat({ taskId }: { taskId: string }) {
                 <p>{asking}</p>
               </div>
             </li>
-            <Waiting owner={owner.name} slow={slow} />
+            {streaming ? (
+              <li className="line line-owner" aria-live="polite">
+                <Avatar name={owner.name} avatar={owner.avatar} size={32} />
+                <div className="bubble">
+                  <div className="line-head">
+                    <b>{owner.name}</b>
+                    <span className="pill s-running">streaming</span>
+                  </div>
+                  <div
+                    className="md"
+                    // biome-ignore lint/security/noDangerouslySetInnerHtml: chatMarkdown escapes raw HTML
+                    dangerouslySetInnerHTML={{ __html: chatMarkdown(streaming) }}
+                  />
+                </div>
+              </li>
+            ) : (
+              <Waiting owner={owner.name} slow={slow} />
+            )}
           </>
         )}
         <li ref={end} className="line-end" />

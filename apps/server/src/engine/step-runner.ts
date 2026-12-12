@@ -59,7 +59,8 @@ const RUNNABLE: ReadonlySet<StepStatus> = new Set(['queued', 'running', 'judging
 const DEP_OUTPUT_CHARS = 4_000;
 // A job may no longer change a step in one of these: Resume or a new attempt took it over.
 const NOT_OURS: ReadonlySet<StepStatus> = new Set(['pending', 'superseded', 'cancelled']);
-const STALE_CHECK_MS = 3_000;
+// Fallback DB stale check; instant stops arrive immediately via Redis cancelBus when wired.
+const STALE_CHECK_MS = 15_000;
 
 /** Thrown before a model turn when the task has ended, so the step stops quietly. */
 export class StepStopped extends Error {}
@@ -248,8 +249,9 @@ async function execute(deps: EngineDeps, task: Task, step: Step): Promise<'again
     toolkit.instructions = [toolkit.instructions, github.note].filter(Boolean).join('\n\n');
   }
   const mcp = await openMcpTools(localCli ? {} : toolkit.mcpServers, workspace);
-  // A model turn can last 30 minutes on a CLI: Stop has to reach it during the turn.
+  // A model turn can last 30 minutes on a CLI: Stop reaches it immediately via cancelBus.
   const abort = new AbortController();
+  const unsubCancel = deps.cancelBus?.subscribe(task.id, () => abort.abort());
   const limitMs = agent.stepTimeoutMinutes ? agent.stepTimeoutMinutes * 60_000 : null;
   const watch = setInterval(() => {
     void isStale(db, task, step).then(
@@ -258,6 +260,7 @@ async function execute(deps: EngineDeps, task: Task, step: Step): Promise<'again
     );
   }, STALE_CHECK_MS);
   watch.unref();
+  const releaseSlot = deps.providerPool ? await deps.providerPool.acquire(spec.provider) : () => {};
   try {
     const graph = buildStepAgent({
       model: createChatModel(
@@ -422,6 +425,8 @@ async function execute(deps: EngineDeps, task: Task, step: Step): Promise<'again
     await recordVerdict(deps, task, step, verdict, output);
     return undefined;
   } finally {
+    releaseSlot();
+    unsubCancel?.();
     clearInterval(watch);
     await mcp.close();
   }

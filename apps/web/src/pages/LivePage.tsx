@@ -11,6 +11,7 @@ const PROVIDER_LABEL: Record<LiveAgentDto['provider'], string> = {
   ollama: 'Ollama',
   openai: 'OpenAI API',
   anthropic: 'Anthropic API',
+  gemini: 'Gemini API',
   'claude-code': 'Claude Code',
   codex: 'ChatGPT (Codex)',
   http: 'Custom HTTP',

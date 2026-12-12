@@ -118,8 +118,9 @@ export const connectionSpec = (
   request: c.request,
 });
 
-/** OpenAI and Anthropic have no default for Gantrix to fall back on. */
-export const needsModel = (provider: string) => provider === 'openai' || provider === 'anthropic';
+/** OpenAI, Anthropic and Gemini have no default for Gantrix to fall back on. */
+export const needsModel = (provider: string) =>
+  provider === 'openai' || provider === 'anthropic' || provider === 'gemini';
 
 type ProjectModels = Pick<Task, 'agentModels' | 'offloadConnectionId'>;
 type AgentModel = Pick<Agent, 'id' | 'model' | 'modelBaseUrl' | 'connectionId'>;
@@ -173,7 +174,7 @@ export async function resolveModelSpec(
       throw new Error(`The default model's connection "${c.name}" is not a model connection.`);
     if (c.provider === 'claude-code' || c.provider === 'codex' || c.provider === 'http') {
       throw new Error(
-        `The default model can't be on "${c.name}" (${c.provider}): the planner and judges need an Ollama, OpenAI or Anthropic model. Choose another on the Agents page.`,
+        `The default model can't be on "${c.name}" (${c.provider}): the planner and judges need an Ollama, OpenAI, Anthropic or Gemini model. Choose another on the Agents page.`,
       );
     }
     return connectionSpec(c, def.model);

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import type { McpServerConfig } from '@gantrix/shared';
 import { type ParsedSkill, parseSkillFile } from './manifest.ts';
@@ -10,6 +10,37 @@ const skipped = (root: string, path: string) =>
   relative(root, path)
     .split(sep)
     .some((part) => SKIP.has(part));
+
+const STAT_BATCH = 32;
+
+async function fastDirSignature(dir: string): Promise<string> {
+  const files = (await walk(dir, SKIP))
+    .filter((e) => e.kind === 'file')
+    .map((e) => e.path)
+    .sort();
+  const parts: string[] = [];
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const slice = files.slice(i, i + STAT_BATCH);
+    const infos = await Promise.all(
+      slice.map((f) => stat(join(dir, f)).then((s) => `${f}:${s.size}:${s.mtimeMs}`)),
+    );
+    parts.push(...infos);
+  }
+  return parts.join('|');
+}
+
+interface CachedSkill {
+  checksum: string;
+  signature: string;
+  parsed: ParsedSkill;
+}
+
+const skillCache = new Map<string, CachedSkill>();
+
+/** Clears the in-memory verified skill cache (useful in tests). */
+export function clearSkillCache(): void {
+  skillCache.clear();
+}
 
 export async function checksumDir(dir: string): Promise<string> {
   const files = (await walk(dir, SKIP))
@@ -55,16 +86,29 @@ export async function installSkill(sourceDir: string, skillsDir: string): Promis
   return { ...parsed, sourcePath: dest, checksum: await checksumDir(dest) };
 }
 
-/** Re-reads an installed skill, refusing if its files changed since it was registered. */
+/**
+ * Re-reads an installed skill, refusing if its files changed since it was registered.
+ * Uses a fast stat-signature cache to avoid re-hashing unchanged folders on every step.
+ */
 export async function loadVerifiedSkill(row: {
   name: string;
   sourcePath: string;
   checksum: string;
 }): Promise<ParsedSkill> {
+  const cached = skillCache.get(row.sourcePath);
+  const sig = await fastDirSignature(row.sourcePath).catch(() => null);
+  if (cached && sig !== null && cached.checksum === row.checksum && cached.signature === sig) {
+    return cached.parsed;
+  }
   if ((await checksumDir(row.sourcePath)) !== row.checksum) {
+    skillCache.delete(row.sourcePath);
     throw new Error(`Skill "${row.name}" changed on disk since it was registered; re-register it.`);
   }
-  return parseSkillFile(await readFile(join(row.sourcePath, 'SKILL.md'), 'utf8'));
+  const parsed = parseSkillFile(await readFile(join(row.sourcePath, 'SKILL.md'), 'utf8'));
+  if (sig !== null) {
+    skillCache.set(row.sourcePath, { checksum: row.checksum, signature: sig, parsed });
+  }
+  return parsed;
 }
 
 export interface AgentToolkit {

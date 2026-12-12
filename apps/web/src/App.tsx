@@ -2,7 +2,7 @@ import type { ApprovalListItem } from '@gantrix/shared';
 import { type FormEvent, useEffect, useState } from 'react';
 import { ApiError, api, getToken, setToken, subscribe } from './api.ts';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
-import { NewMenu } from './components/NewMenu.tsx';
+import { WorkspaceShell } from './components/WorkspaceShell.tsx';
 import { useRoute } from './hooks.ts';
 import { AgentsPage } from './pages/AgentsPage.tsx';
 import { ApprovalsPage } from './pages/ApprovalsPage.tsx';
@@ -16,6 +16,9 @@ import { SettingsPage } from './pages/SettingsPage.tsx';
 import { SkillsPage } from './pages/SkillsPage.tsx';
 import { SystemPage } from './pages/SystemPage.tsx';
 import { ProjectPage } from './pages/TaskPage.tsx';
+import { applyTheme, readStoredTheme } from './theme.ts';
+
+applyTheme(readStoredTheme());
 
 function TokenGate({ onSaved, rejected }: { onSaved: () => void; rejected: boolean }) {
   const [value, setValue] = useState('');
@@ -25,17 +28,33 @@ function TokenGate({ onSaved, rejected }: { onSaved: () => void; rejected: boole
     onSaved();
   };
   return (
-    <form className="card gate" onSubmit={save}>
-      <h1>Gantrix</h1>
-      <p>
-        Paste the API token (GANTRIX_TOKEN from the server's .env). It's kept in this browser only.
-      </p>
-      {rejected && <p className="error">That token was rejected.</p>}
-      <input type="password" value={value} onChange={(e) => setValue(e.target.value)} required />
-      <button type="submit" className="primary">
-        Continue
-      </button>
-    </form>
+    <div className="gate-wrap">
+      <form className="card gate" onSubmit={save}>
+        <div className="gate-brand">
+          <svg viewBox="0 0 16 16" width="22" height="22" aria-hidden="true">
+            <rect x="1" y="3" width="9" height="3" rx="1" className="b1" />
+            <rect x="5" y="7" width="10" height="3" rx="1" className="b2" />
+            <rect x="3" y="11" width="6" height="3" rx="1" className="b3" />
+          </svg>
+          <h1>Gantrix</h1>
+        </div>
+        <p className="muted">
+          Paste your API token (<code>GANTRIX_TOKEN</code> from <code>.env</code>, or run{' '}
+          <code>npm run token</code>). Kept locally in this browser only.
+        </p>
+        {rejected && <p className="error">That token was rejected.</p>}
+        <input
+          type="password"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="Paste GANTRIX_TOKEN…"
+          required
+        />
+        <button type="submit" className="primary">
+          Connect workspace
+        </button>
+      </form>
+    </div>
   );
 }
 
@@ -71,29 +90,6 @@ export function App() {
   }
   if (state === 'checking') return null;
 
-  const nav = [
-    ['projects', 'Projects'],
-    ['meetings', 'Meetings'],
-    ['agents', 'Agents'],
-    ['skills', 'Skills'],
-    ['connections', 'Connections'],
-    ['approvals', 'Approvals'],
-    ['settings', 'Settings'],
-    ['system', 'System'],
-  ] as const;
-  const current =
-    route.page === 'project' ||
-    route.page === 'logs' ||
-    route.page === 'live' ||
-    route.page === 'jobs'
-      ? 'projects'
-      : route.page === 'connect'
-        ? 'connections'
-        : route.page === 'new'
-          ? route.kind === 'agent'
-            ? 'agents'
-            : 'projects'
-          : route.page;
   return (
     <>
       <button
@@ -103,36 +99,14 @@ export function App() {
       >
         Skip to content
       </button>
-      <nav className="top">
-        <a href="#/projects" className="brand">
-          <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true">
-            <rect x="1" y="3" width="9" height="3" rx="1" className="b1" />
-            <rect x="5" y="7" width="10" height="3" rx="1" className="b2" />
-            <rect x="3" y="11" width="6" height="3" rx="1" className="b3" />
-          </svg>
-          Gantrix
-        </a>
-        {nav.map(([page, title]) => (
-          <a key={page} href={`#/${page}`} className={current === page ? 'active' : ''}>
-            {title}
-            {page === 'approvals' && pending > 0 && <span className="badge">{pending}</span>}
-          </a>
-        ))}
-        <div className="nav-actions">
-          <NewMenu />
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() => {
-              setToken('');
-              setState('need');
-            }}
-          >
-            Forget token
-          </button>
-        </div>
-      </nav>
-      <main id="main" tabIndex={-1}>
+      <WorkspaceShell
+        route={route}
+        pendingApprovals={pending}
+        onForgetToken={() => {
+          setToken('');
+          setState('need');
+        }}
+      >
         <ErrorBoundary resetKey={location.hash}>
           {route.page === 'projects' && <ProjectsPage />}
           {route.page === 'jobs' && <ProjectsPage initialView="jobs" />}
@@ -151,7 +125,7 @@ export function App() {
           {route.page === 'settings' && <SettingsPage />}
           {route.page === 'system' && <SystemPage />}
         </ErrorBoundary>
-      </main>
+      </WorkspaceShell>
     </>
   );
 }

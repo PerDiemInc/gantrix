@@ -25,7 +25,12 @@ import {
   stopTask,
   updateTask,
 } from '../../engine/commands.ts';
-import { discuss, loadDiscussion, MAX_DISCUSSION_CHARS } from '../../engine/discussion.ts';
+import {
+  discuss,
+  discussStream,
+  loadDiscussion,
+  MAX_DISCUSSION_CHARS,
+} from '../../engine/discussion.ts';
 import { suggestGoal } from '../../engine/goal.ts';
 import { stepThreadId } from '../../engine/threads.ts';
 import { detectLocalAgents, ensureLocalConnection } from '../../models/local-agents.ts';
@@ -96,6 +101,14 @@ const UpdateTask = z.object({
   slack: z.boolean().optional(),
   liveCheck: z.boolean().optional(),
   keepGoing: z.boolean().optional(),
+  approveAll: z.boolean().optional(),
+  agentModels: z
+    .record(
+      z.uuid(),
+      z.object({ connectionId: z.uuid().nullable(), model: z.string().min(1).max(200).nullable() }),
+    )
+    .nullable()
+    .optional(),
   shellEnv: ShellEnv.optional(),
 });
 const SuggestGoal = z.object({ description: z.string().trim().min(10).max(8_000) });
@@ -366,6 +379,11 @@ export function taskRoutes(app: FastifyInstance, deps: ApiDeps): void {
         "Slack isn't set up: add a bot token and a channel on the Settings page (Slack).",
       );
     }
+    if (input.agentModels) {
+      for (const choice of Object.values(input.agentModels)) {
+        await requireModelFor(db, choice.connectionId, choice.model);
+      }
+    }
     await updateTask(deps, task.id, input);
     return getTask(task.id);
   });
@@ -475,6 +493,44 @@ export function taskRoutes(app: FastifyInstance, deps: ApiDeps): void {
         : raw;
       request.log.warn({ err: error }, 'project owner could not answer');
       throw new HttpError(502, `The project owner couldn't answer: ${why.slice(0, 300)}`);
+    }
+  });
+
+  app.post('/api/tasks/:id/discussion/stream', async (request, reply) => {
+    const task = await getTask(parse(IdParams, request.params).id);
+    const body = parse(DiscussionBody, request.body);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    reply.raw.on('close', abort);
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'content-type': 'application/x-ndjson; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    try {
+      const result = await discussStream(
+        deps,
+        task,
+        body.text,
+        (text) => {
+          if (!controller.signal.aborted) reply.raw.write(`${JSON.stringify({ text })}\n`);
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        reply.raw.write(`${JSON.stringify({ done: true, ...result })}\n`);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const raw = error instanceof Error ? error.message : String(error);
+        const why = /fetch failed|ECONNREFUSED|ENOTFOUND/i.test(raw)
+          ? "the model server isn't reachable. Is Ollama running?"
+          : raw;
+        reply.raw.write(`${JSON.stringify({ error: why.slice(0, 300) })}\n`);
+      }
+    } finally {
+      reply.raw.off('close', abort);
+      reply.raw.end();
     }
   });
 
