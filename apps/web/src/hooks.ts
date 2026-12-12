@@ -37,6 +37,7 @@ export function parseHash(hash: string): Route {
     return stepId ? { page: 'logs', id, stepId } : { page: 'logs', id };
   }
   if (isProject && id) return { page: 'project', id };
+  if (page === 'models') return { page: 'connections' };
   if (
     page === 'agents' ||
     page === 'skills' ||

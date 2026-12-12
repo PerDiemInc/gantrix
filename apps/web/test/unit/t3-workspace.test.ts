@@ -1,0 +1,251 @@
+import type { AgentDto, ModelSource, TaskListItem } from '@gantrix/shared';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import { CommandPalette } from '../../src/components/CommandPalette.tsx';
+import {
+  filterModelOptions,
+  ModelCombobox,
+  providerBadge,
+} from '../../src/components/ModelPicker.tsx';
+import { parseHash } from '../../src/hooks.ts';
+import { ConnectionsPage } from '../../src/pages/ConnectionsPage.tsx';
+import { MeetingsPage } from '../../src/pages/MeetingsPage.tsx';
+import { NewProject } from '../../src/pages/ProjectsPage.tsx';
+import { nextThemeMode, resolveTheme } from '../../src/theme.ts';
+import { buildCommands, filterCommands } from '../../src/utils/commands.ts';
+import { buildFileTree } from '../../src/utils/file-tree.ts';
+import { computeLineDiff, highlightCodeLine } from '../../src/utils/syntax.ts';
+import {
+  createRoom,
+  orderSpeakers,
+  splitThinking,
+  synthesizeGoalFromRoom,
+} from '../../src/utils/team-chat.ts';
+import { parseToolCall } from '../../src/utils/tool-format.ts';
+
+const makeAgent = (id: string, name: string, model = 'qwen3:8b'): AgentDto => ({
+  id,
+  name,
+  description: `${name} role`,
+  systemPrompt: '',
+  model,
+  modelBaseUrl: null,
+  connectionId: null,
+  slackConnectionId: null,
+  githubConnectionId: null,
+  setup: null,
+  avatar: null,
+  maxConcurrency: 1,
+  stepTimeoutMinutes: null,
+  createdAt: '2026-12-01T00:00:00Z',
+  updatedAt: '2026-12-01T00:00:00Z',
+  skills: [],
+});
+
+describe('Theme system', () => {
+  it('resolves explicit dark/light and system modes and cycles predictably', () => {
+    expect(resolveTheme('dark', false)).toBe('dark');
+    expect(resolveTheme('light', true)).toBe('light');
+    expect(resolveTheme('system', true)).toBe('dark');
+    expect(resolveTheme('system', false)).toBe('light');
+    expect(nextThemeMode('dark')).toBe('light');
+    expect(nextThemeMode('light')).toBe('system');
+    expect(nextThemeMode('system')).toBe('dark');
+  });
+});
+
+describe('Searchable model combobox', () => {
+  const sources: ModelSource[] = [
+    { connectionId: null, name: 'Ollama (default)', provider: 'ollama', models: ['qwen3:8b'] },
+    {
+      connectionId: 'c-gem',
+      name: 'google-gemini',
+      provider: 'gemini',
+      models: ['gemini-2.5-pro', 'gemini-2.5-flash'],
+    },
+    { connectionId: 'c-oai', name: 'openai', provider: 'openai', models: ['gpt-4.1'] },
+    { connectionId: 'c-cl', name: 'claude-cli', provider: 'claude-code', models: ['sonnet'] },
+  ];
+
+  it('filters across local and cloud providers and respects modelServersOnly', () => {
+    const geminiHits = filterModelOptions(sources, 'gemini');
+    expect(geminiHits.map((m) => m.model)).toEqual(['gemini-2.5-pro', 'gemini-2.5-flash']);
+    expect(geminiHits[0]?.locality).toBe('cloud');
+
+    const localHits = filterModelOptions(sources, 'local');
+    expect(localHits.map((m) => m.model)).toEqual(['qwen3:8b']);
+
+    const chatOnly = filterModelOptions(sources, '', true);
+    expect(chatOnly.some((m) => m.provider === 'claude-code')).toBe(false);
+    expect(chatOnly.some((m) => m.provider === 'gemini')).toBe(true);
+    expect(providerBadge('gemini').short).toBe('Gemini');
+  });
+});
+
+describe('Command palette', () => {
+  it('builds and filters actions, threads, navigation, and agents', () => {
+    const projects = [
+      {
+        id: 't1',
+        name: 'Crumb Bakery Site',
+        goal: 'Build a bakery site',
+        description: null,
+        status: 'running',
+        tokensUsed: 1200,
+        pendingApprovals: 1,
+      },
+    ] as unknown as TaskListItem[];
+    const agents = [makeAgent('a1', 'cto', 'claude-sonnet')];
+    const navigated: string[] = [];
+    const commands = buildCommands({
+      projects,
+      agents,
+      navigate: (h) => navigated.push(h),
+      cycleTheme: () => {},
+      toggleSidebar: () => {},
+      toggleInspector: () => {},
+      themeLabel: 'dark',
+    });
+
+    const geminiCmds = filterCommands(commands, 'gemini');
+    expect(geminiCmds.length).toBeGreaterThan(0);
+    geminiCmds[0]?.run();
+    expect(navigated[0]).toBe('/connections');
+
+    const threadHits = filterCommands(commands, 'crumb');
+    expect(threadHits.some((c) => c.id === 'thread-t1')).toBe(true);
+    expect(parseHash('#/models')).toEqual({ page: 'connections' });
+  });
+});
+
+describe('Team Room agent-to-agent chat helpers', () => {
+  const cto = makeAgent('a1', 'cto');
+  const designer = makeAgent('a2', 'designer');
+  const engineer = makeAgent('a3', 'engineer');
+  const team = [cto, designer, engineer];
+
+  it('splits reasoning <think> blocks cleanly', () => {
+    const out = splitThinking('<think>weighing tradeoffs</think>\nUse Postgres.');
+    expect(out.thinking).toBe('weighing tradeoffs');
+    expect(out.body).toBe('Use Postgres.');
+  });
+
+  it('routes @mentions first and excludes the previous speaker on follow-up rounds', () => {
+    const mentioned = orderSpeakers(team, 'Hey @designer what do you think?');
+    expect(mentioned.map((a) => a.name)).toEqual(['designer']);
+
+    const followUp = orderSpeakers(team, 'Looks solid overall.', 'cto');
+    expect(followUp.map((a) => a.name)).toEqual(['designer', 'engineer']);
+  });
+
+  it('synthesizes a project goal from room history', () => {
+    const room = createRoom('Design System', ['a1', 'a2']);
+    room.messages.push(
+      {
+        id: '1',
+        speaker: 'You',
+        text: 'Plan a dark mode token system',
+        at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: '2',
+        speaker: 'cto',
+        text: 'Use CSS custom properties with data-theme.',
+        at: '2026-12-01T00:01:00Z',
+      },
+    );
+    const goal = synthesizeGoalFromRoom(room);
+    expect(goal).toContain('Plan a dark mode token system');
+    expect(goal).toContain('cto: Use CSS custom properties');
+  });
+});
+
+describe('File tree, syntax highlighter, diff engine, and tool-call parser', () => {
+  it('builds a folder-first sorted tree from flat workspace paths', () => {
+    const tree = buildFileTree([
+      'README.md',
+      'site/styles.css',
+      'site/index.html',
+      'design/tokens.json',
+    ]);
+    expect(tree.map((n) => `${n.kind}:${n.name}`)).toEqual([
+      'dir:design',
+      'dir:site',
+      'file:README.md',
+    ]);
+    expect(tree[1]?.children.map((c) => c.name)).toEqual(['index.html', 'styles.css']);
+  });
+
+  it('escapes HTML safely while highlighting code and computes line diffs', () => {
+    const html = highlightCodeLine('const x = "<script>alert(1)</script>";', 'ts');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('tok-kw');
+    expect(html).toContain('tok-str');
+
+    const diff = computeLineDiff('a\nb\nc', 'a\nb2\nc\nd');
+    expect(diff.filter((d) => d.kind === 'del').map((d) => d.text)).toEqual(['b']);
+    expect(diff.filter((d) => d.kind === 'add').map((d) => d.text)).toEqual(['b2', 'd']);
+  });
+
+  it('parses structured shell and file tool calls cleanly', () => {
+    const sh = parseToolCall('shell', 'shell {"command":"npm test"}');
+    expect(sh.kind).toBe('shell');
+    expect(sh.command).toBe('npm test');
+
+    const wr = parseToolCall('write_file', 'write_file {"path":"site/index.html","content":"..."}');
+    expect(wr.kind).toBe('write');
+    expect(wr.filePath).toBe('site/index.html');
+  });
+});
+
+describe('T3 UI component render smoke tests', () => {
+  it('renders CommandPalette, ModelCombobox, ConnectionsPage, MeetingsPage, and NewProject without runtime errors', () => {
+    const cmdHtml = renderToStaticMarkup(
+      createElement(CommandPalette, {
+        open: true,
+        onClose: () => {},
+        commands: buildCommands({
+          projects: [],
+          agents: [makeAgent('a1', 'cto', 'gemini-2.5-pro')],
+          navigate: () => {},
+          cycleTheme: () => {},
+          toggleSidebar: () => {},
+          themeLabel: 'dark',
+        }),
+      }),
+    );
+    expect(cmdHtml).toContain('Jump to a thread, agent, model, or action');
+    expect(cmdHtml).toContain('Connect a model (Local, Gemini, ChatGPT, Claude)');
+
+    const comboHtml = renderToStaticMarkup(
+      createElement(ModelCombobox, {
+        connectionId: '',
+        model: 'gemini-2.5-pro',
+        onChange: () => {},
+      }),
+    );
+    expect(comboHtml).toContain('gemini-2.5-pro');
+
+    const hubHtml = renderToStaticMarkup(createElement(ConnectionsPage));
+    expect(hubHtml).toContain('Models &amp; Providers');
+    expect(hubHtml).toContain('Google Gemini');
+    expect(hubHtml).toContain('OpenAI / ChatGPT');
+    expect(hubHtml).toContain('Anthropic / Claude');
+    expect(hubHtml).toContain('Ollama');
+
+    const roomHtml = renderToStaticMarkup(createElement(MeetingsPage));
+    expect(roomHtml).toContain('Team Chat');
+    expect(roomHtml).toContain('Promote to Project');
+    expect(roomHtml).toContain('1R');
+    expect(roomHtml).toContain('2R');
+    expect(roomHtml).toContain('3R');
+
+    const launchHtml = renderToStaticMarkup(
+      createElement(NewProject, { embedded: true, onClose: () => {} }),
+    );
+    expect(launchHtml).toContain('Start a new multi-agent thread');
+    expect(launchHtml).toContain('Launch Thread');
+    expect(launchHtml).toContain('Web Build Squad');
+  });
+});

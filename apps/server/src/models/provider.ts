@@ -30,9 +30,10 @@ export interface ModelDefaults {
   ollamaBaseUrl: string;
 }
 
-export const DEFAULT_URLS: Record<'openai' | 'anthropic', string> = {
+export const DEFAULT_URLS: Record<'openai' | 'anthropic' | 'gemini', string> = {
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
+  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
 };
 
 // The judge thinks first: in the 2026-11-05 spike qwen3:8b judged 5/5 with thinking vs 4/5 without.
@@ -122,6 +123,24 @@ export function createChatModel(
       approveAll: spec.approveAll ?? false,
       ...(spec.baseUrl ? { bin: spec.baseUrl } : {}),
       ...retries,
+    });
+  }
+  if (provider === 'gemini') {
+    return new ChatOpenAI({
+      ...retries,
+      model,
+      temperature: TEMPERATURE[role],
+      maxTokens: MAX_OUTPUT_TOKENS[role],
+      apiKey:
+        bearer ??
+        apiKey ??
+        process.env.GEMINI_API_KEY ??
+        process.env.GOOGLE_API_KEY ??
+        'not-needed',
+      configuration: {
+        baseURL: spec.baseUrl ?? DEFAULT_URLS.gemini,
+        ...(Object.keys(rest).length ? { defaultHeaders: rest } : {}),
+      },
     });
   }
   if (provider === 'openai') {

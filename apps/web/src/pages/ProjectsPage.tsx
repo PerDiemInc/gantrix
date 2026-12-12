@@ -15,7 +15,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
 import { JobsPanel } from '../components/JobsPanel.tsx';
-import { ModelPicker } from '../components/ModelPicker.tsx';
+import { ModelCombobox } from '../components/ModelPicker.tsx';
 import { useSlackStatus } from '../components/ProjectControls.tsx';
 import { PrScanSettings } from '../components/PrScanSettings.tsx';
 import { SlackAgents } from '../components/SlackAgents.tsx';
@@ -30,17 +30,47 @@ const TIME_PRESETS: [number, string][] = [
   [480, '8 h'],
 ];
 
-export function NewProject({ onClose }: { onClose: () => void }) {
+const TEAM_PRESETS: { id: string; label: string; agents: string[]; hint: string }[] = [
+  {
+    id: 'web',
+    label: 'Web Build Squad',
+    agents: ['cpo', 'designer', 'engineer'],
+    hint: 'Brief, mockups & deployed site',
+  },
+  {
+    id: 'code',
+    label: 'Code & Security',
+    agents: ['cto', 'engineer', 'ciso'],
+    hint: 'Architecture, build & audit',
+  },
+  {
+    id: 'exec',
+    label: 'Exec Strategy',
+    agents: ['cpo', 'cto', 'cmo', 'cro'],
+    hint: 'Product, tech, marketing & GTM',
+  },
+  {
+    id: 'deploy',
+    label: 'Cloud Deploy',
+    agents: ['engineer', 'devops', 'aws-engineer'],
+    hint: 'Ship & infrastructure plan',
+  },
+];
+
+export function NewProject({
+  onClose,
+  embedded = false,
+}: {
+  onClose: () => void;
+  embedded?: boolean;
+}) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const slackStatus = useSlackStatus();
-  // null = follow the default (on when Slack is set up).
   const [slackChoice, setSlackChoice] = useState<boolean | null>(null);
   const slack = slackChoice ?? Boolean(slackStatus?.posts);
   const [goal, setGoal] = useState('');
   const [minutes, setMinutes] = useState('180');
-  // Approvals are off by default; "Ask first" turns them on for this project.
-  // null until the user touches the switch: then the Settings page's choice decides.
   const [askChoice, setAskChoice] = useState<boolean | null>(null);
   const [serverApproveAll, setServerApproveAll] = useState(true);
   const askFirst = askChoice ?? !serverApproveAll;
@@ -58,10 +88,9 @@ export function NewProject({ onClose }: { onClose: () => void }) {
   const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState('');
   const [draftError, setDraftError] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const agents = useAgents();
-  // Empty = every agent may work on the project.
   const [team, setTeam] = useState<Set<string>>(new Set());
-  // agentId → this project's model choice, when it differs from the agent's own.
   const [models, setModels] = useState<Record<string, AgentModelChoice>>({});
   const [editingModel, setEditingModel] = useState<string | null>(null);
   const toggle = (id: string) =>
@@ -81,15 +110,22 @@ export function NewProject({ onClose }: { onClose: () => void }) {
       .catch(() => setLocalAgents([]));
   }, []);
 
+  const applyTeamPreset = (names: string[]) => {
+    const matched = [...agents.values()]
+      .filter((a) => names.includes(a.name.toLowerCase()))
+      .map((a) => a.id);
+    setTeam(new Set(matched));
+  };
+
   const draftGoal = async () => {
+    const sourceText = description.trim() || goal.trim();
+    if (sourceText.length < 10) return;
     setDrafting(true);
     setDraftError('');
     try {
       const okr = await api.post<{ objective: string; keyResults: string[] }>(
         '/api/tasks/suggest-goal',
-        {
-          description,
-        },
+        { description: sourceText },
       );
       setGoal(
         `Objective: ${okr.objective}\nKey results:\n${okr.keyResults.map((k, i) => `${i + 1}. ${k}`).join('\n')}`,
@@ -102,6 +138,7 @@ export function NewProject({ onClose }: { onClose: () => void }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!goal.trim()) return;
     setBusy(true);
     setError('');
     try {
@@ -132,15 +169,142 @@ export function NewProject({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <form className="card new-project" onSubmit={(e) => void submit(e)}>
-      <div className="card-head">
-        <h2>New project</h2>
-        <button type="button" className="ghost small" onClick={onClose}>
-          Close
-        </button>
+    <form
+      className={`launchpad-card${embedded ? ' embedded' : ''}`}
+      onSubmit={(e) => void submit(e)}
+    >
+      <div className="launchpad-head">
+        <div>
+          <h2>{embedded ? 'Start a new multi-agent thread' : 'New project thread'}</h2>
+          <p className="muted small">
+            Describe what to build or solve. Pick a squad and mix local + remote models, or launch
+            straight away.
+          </p>
+        </div>
+        {!embedded && (
+          <button type="button" className="ghost small" onClick={onClose}>
+            Close
+          </button>
+        )}
       </div>
-      <div className="examples">
-        <span className="muted small">Start from an example:</span>
+
+      {/* Main Prompt Box */}
+      <div className="launchpad-prompt-box">
+        <textarea
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+          placeholder="What should the team build, review, or ship? (Press ⌘↵ to start)"
+          rows={embedded ? 3 : 4}
+          required
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && goal.trim() && !busy) {
+              void submit(e);
+            }
+          }}
+        />
+
+        {/* Inline Launchpad Toolbar */}
+        <div className="launchpad-toolbar">
+          <div className="launchpad-toolbar-left">
+            <div className="segmented tiny-seg" role="tablist" aria-label="Model runtime">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={offload === ''}
+                className={offload === '' ? 'active' : ''}
+                onClick={() => setOffload('')}
+                title="Each agent uses its configured Local, Gemini, ChatGPT, or Claude model"
+              >
+                Agent Models
+              </button>
+              {localAgents.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={offload === a.id}
+                  className={offload === a.id ? 'active' : ''}
+                  disabled={!a.installed}
+                  title={
+                    a.installed
+                      ? `Run all agents on ${a.label} (${a.version ?? 'installed'})`
+                      : `${a.label} CLI not detected on this machine`
+                  }
+                  onClick={() => setOffload(a.id)}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="segmented tiny-seg" role="tablist" aria-label="Approval mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={askFirst}
+                className={askFirst ? 'active' : ''}
+                onClick={() => setAskChoice(true)}
+                title="Ask before shell, web, MCP, and email tools"
+              >
+                <Icon name="hand" size={11} /> Ask first
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!askFirst}
+                className={!askFirst ? 'active' : ''}
+                onClick={() => setAskChoice(false)}
+                title="Run tools automatically"
+              >
+                <Icon name="bolt" size={11} /> Auto
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`ghost small${showAdvanced ? ' active' : ''}`}
+              onClick={() => setShowAdvanced((v) => !v)}
+            >
+              <Icon name="sliders" size={12} /> Configure
+            </button>
+          </div>
+
+          <div className="launchpad-toolbar-right">
+            <a href="#/meetings" className="button ghost small">
+              <Icon name="chat" size={12} /> Team Chat
+            </a>
+            <button
+              type="submit"
+              className="primary small"
+              disabled={busy || !goal.trim() || env.errors.length > 0}
+            >
+              <Icon name="play" size={12} /> {busy ? 'Launching…' : 'Launch Thread'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Team Preset Chips + Selected Agent Model Hot-Swappers */}
+      <div className="launchpad-presets">
+        <span className="muted small">Squads:</span>
+        <button
+          type="button"
+          className={`chip${team.size === 0 ? ' active-chip' : ''}`}
+          onClick={() => setTeam(new Set())}
+        >
+          Auto (All Agents)
+        </button>
+        {TEAM_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className="chip"
+            title={preset.hint}
+            onClick={() => applyTeamPreset(preset.agents)}
+          >
+            {preset.label}
+          </button>
+        ))}
         {Object.entries(EXAMPLES).map(([key, ex]) => (
           <button
             key={key}
@@ -151,367 +315,211 @@ export function NewProject({ onClose }: { onClose: () => void }) {
               setDescription(ex.description);
               setGoal(ex.goal);
               setMinutes(String(ex.maxMinutes));
-              setTeam(
-                new Set(
-                  [...agents.values()].filter((a) => ex.agents.includes(a.name)).map((a) => a.id),
-                ),
-              );
+              applyTeamPreset([...ex.agents]);
             }}
-            title={`Needs the ${ex.agents.join(', ')} agents (gantrix team add)`}
           >
-            {ex.title}
+            <Icon name="sparkles" size={11} /> {ex.title}
           </button>
         ))}
       </div>
 
-      <section className="np-section">
-        <h3>
-          <span className="np-step">1</span> Name and description
-        </h3>
-        <label>
-          <span className="sr-only">Project name</span>
-          <input
-            value={name}
-            maxLength={120}
-            onChange={(e) => setName(e.target.value)}
-            // biome-ignore lint/a11y/noAutofocus: the form opens because the user asked for it
-            autoFocus
-            placeholder="Project name, e.g. Crumb & Co website"
-          />
-        </label>
-        <label>
-          <span className="sr-only">Description</span>
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="What is this project, for whom, and what do you already have? E.g. A website for Crumb & Co, a bakery in Austin, for neighbours and office catering."
-            rows={3}
-          />
-        </label>
-      </section>
-
-      <section className="np-section">
-        <div className="np-head">
-          <h3>
-            <span className="np-step">2</span> Goal{' '}
-            <span className="muted small">(an OKR works best)</span>
-          </h3>
-          <button
-            type="button"
-            className="ghost small"
-            disabled={drafting || description.trim().length < 10}
-            onClick={() => void draftGoal()}
-            title={description.trim().length < 10 ? 'Write a description first' : undefined}
-          >
-            <Icon name="bolt" size={14} /> {drafting ? 'Writing…' : 'Generate from description'}
-          </button>
-        </div>
-        <label>
-          <span className="sr-only">Goal</span>
-          <textarea
-            className="mono-ish"
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-            placeholder={OKR_EXAMPLE}
-            rows={6}
-            required
-          />
-        </label>
-        <details className="okr-help">
-          <summary className="small">What makes a good goal?</summary>
-          <p className="small muted">
-            One objective, the outcome you want, and 3 or 4 key results that are measurable when the
-            project ends: a file or page that exists, a number, a yes or no. The judge checks the
-            finished work against them.
-          </p>
-          <pre className="output">{OKR_EXAMPLE}</pre>
-        </details>
-        {draftError && (
-          <p className="error small" role="alert">
-            {draftError}
-          </p>
-        )}
-      </section>
-
-      <fieldset className="np-section team-picker">
-        <legend>
-          <span className="np-step">3</span> Team{' '}
-          <span className="muted small">({team.size ? `${team.size} chosen` : 'every agent'})</span>
-        </legend>
-        <div className="team-options">
-          {[...agents.values()].map((a) => (
-            <label
-              key={a.id}
-              className={`agent-option${team.has(a.id) ? ' on' : ''}`}
-              title={a.description}
-            >
-              <input
-                type="checkbox"
-                checked={team.has(a.id)}
-                onChange={() => toggle(a.id)}
-                className="sr-only"
-              />
-              <Avatar name={a.name} avatar={a.avatar} size={28} />
-              {a.name}
-            </label>
-          ))}
-        </div>
-        <span className="muted small">
-          Pick the agents who work on it. None picked means all of them.
-        </span>
-      </fieldset>
-
-      <section className="np-section">
-        <h3>
-          <span className="np-step">4</span> Models
-        </h3>
-        <div className="row-actions">
-          <span className="small">Run the work on</span>
-          <div className="segmented small-seg">
-            <button
-              type="button"
-              aria-pressed={offload === ''}
-              className={offload === '' ? 'active' : ''}
-              onClick={() => setOffload('')}
-            >
-              Usual models
-            </button>
-            {localAgents.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                aria-pressed={offload === a.id}
-                className={offload === a.id ? 'active' : ''}
-                disabled={!a.installed}
-                title={
-                  a.installed
-                    ? (a.version ?? undefined)
-                    : `${a.label} isn't installed on this machine`
-                }
-                onClick={() => setOffload(a.id)}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {offload && (
-          <p className="muted small" role="note">
-            Every agent runs on {LOCAL_AGENTS[offload].label} on this machine with your own login.
-            The planner and judge stay on your default model. These agents can't ask you questions,
-            hand off sub-tasks or use deploy_site.
-          </p>
-        )}
-        {members.length ? (
-          <ul className="np-models">
-            {members.map((a) => {
-              const choice = models[a.id];
-              return (
-                <li key={a.id}>
-                  <Avatar name={a.name} avatar={a.avatar} size={28} />
-                  <b>{a.name}</b>
-                  <span className="muted small">
-                    {choice
-                      ? `${choice.model ?? 'default model'} for this project`
-                      : offload
-                        ? `${LOCAL_AGENTS[offload].label} for this project`
-                        : `${a.model ?? 'default model'} (its usual model)`}
-                  </span>
-                  {editingModel === a.id ? (
-                    <div className="np-model-edit">
-                      <ModelPicker
-                        connectionId={(choice ? choice.connectionId : a.connectionId) ?? ''}
-                        model={(choice ? choice.model : a.model) ?? ''}
-                        onChange={(v) =>
-                          setModels({
-                            ...models,
-                            [a.id]: {
-                              connectionId: v.connectionId || null,
-                              model: v.model || null,
-                            },
-                          })
-                        }
-                      />
+      {members.length > 0 && (
+        <div className="composer-agents-bar">
+          {members.map((a) => {
+            const choice = models[a.id];
+            const modelLabel = choice?.model
+              ? choice.model
+              : offload
+                ? LOCAL_AGENTS[offload].label
+                : (a.model ?? 'default');
+            const isEditing = editingModel === a.id;
+            return (
+              <div key={a.id} className="composer-agent-chip-wrap">
+                <button
+                  type="button"
+                  className={`composer-agent-chip${isEditing ? ' active' : ''}`}
+                  onClick={() => setEditingModel(isEditing ? null : a.id)}
+                >
+                  <Avatar name={a.name} avatar={a.avatar} size={16} />
+                  <span>@{a.name}</span>
+                  <span className="mono muted">{modelLabel}</span>
+                  <Icon name="chevronDown" size={11} />
+                </button>
+                {isEditing && (
+                  <div className="composer-popover">
+                    <div className="composer-popover-head">
+                      <strong>Model for @{a.name}</strong>
                       <button
                         type="button"
-                        className="ghost small"
-                        onClick={() => setEditingModel(null)}
+                        className="link small"
+                        onClick={() => {
+                          const { [a.id]: _, ...rest } = models;
+                          setModels(rest);
+                          setEditingModel(null);
+                        }}
                       >
-                        Done
+                        Reset
                       </button>
                     </div>
-                  ) : (
-                    <span className="push">
-                      {choice && (
-                        <button
-                          type="button"
-                          className="ghost small"
-                          onClick={() => {
-                            const { [a.id]: _, ...rest } = models;
-                            setModels(rest);
-                          }}
-                        >
-                          Use its usual model
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="ghost small"
-                        onClick={() => setEditingModel(a.id)}
-                      >
-                        Change for this project
-                      </button>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : offload ? null : (
-          <p className="muted small">
-            Every agent uses its own model (local Ollama unless you changed it on the Agents page).
-            Pick a team above to choose models for this project.
-          </p>
-        )}
-      </section>
-
-      <section className="np-section">
-        <h3>
-          <span className="np-step">5</span> Time limit
-        </h3>
-        <div className="row-actions">
-          <div className="segmented small-seg">
-            {TIME_PRESETS.map(([m, text]) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={Number(minutes) === m}
-                className={Number(minutes) === m ? 'active' : ''}
-                onClick={() => setMinutes(String(m))}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-          <label className="inline">
-            or
-            <input
-              type="number"
-              min={1}
-              max={1440}
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-              aria-label="Time limit in minutes"
-            />
-            min
-          </label>
-          <span className="muted small">
-            {keepGoing
-              ? 'Shown on the meter only: this project keeps going past it.'
-              : 'You can add more time while it runs.'}
-          </span>
+                    <ModelCombobox
+                      compact
+                      connectionId={(choice ? choice.connectionId : a.connectionId) ?? ''}
+                      model={(choice ? choice.model : a.model) ?? ''}
+                      onChange={(v) => {
+                        setModels({
+                          ...models,
+                          [a.id]: {
+                            connectionId: v.connectionId || null,
+                            model: v.model || null,
+                          },
+                        });
+                        setEditingModel(null);
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      </section>
+      )}
 
-      <section className="np-section">
-        <h3>
-          <span className="np-step">6</span> Deploy and finish
-        </h3>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={keepGoing}
-            onChange={(e) => setKeepGoing(e.target.checked)}
-          />
-          Keep going until the goal is met
-          <span className="muted small">
-            No time, token or replan limit. It ends when the goal is met or you press Stop.
-          </span>
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={liveCheck}
-            onChange={(e) => setLiveCheck(e.target.checked)}
-          />
-          Done only when the site is live
-          <span className="muted small">
-            Gantrix fetches the deployed public URL itself before it accepts the goal.
-          </span>
-        </label>
-        <label>
-          Variables for shell commands
-          <textarea
-            rows={3}
-            className="mono"
-            spellCheck={false}
-            autoComplete="off"
-            value={envText}
-            onChange={(e) => setEnvText(e.target.value)}
-            placeholder={'AWS_PROFILE=gantrix-deploy\nAWS_REGION=us-east-1'}
-            aria-describedby="np-env-help"
-          />
-        </label>
-        <p className="muted small" id="np-env-help">
-          One NAME=value per line. Agents' shell commands get them, so <code>aws</code> and{' '}
-          <code>terraform</code> can sign in. Use a profile with only the access this project needs.
-          Values are kept on this machine and never shown again; write <code>NAME=env:OTHER</code>{' '}
-          to read one from the worker's <code>.env</code> instead.
-        </p>
-        {env.errors.map((message) => (
-          <p key={message} className="error small" role="alert">
-            {message}
-          </p>
-        ))}
-      </section>
+      {/* Collapsible Advanced Configuration */}
+      {showAdvanced && (
+        <div className="launchpad-advanced stack">
+          <div className="columns">
+            <label>
+              Project name <span className="muted small">(optional)</span>
+              <input
+                value={name}
+                maxLength={120}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Crumb & Co website"
+              />
+            </label>
+            <div>
+              <span className="small muted" style={{ display: 'block', marginBottom: 6 }}>
+                Time limit
+              </span>
+              <div className="row-actions" style={{ marginTop: 0 }}>
+                <div className="segmented tiny-seg">
+                  {TIME_PRESETS.map(([m, text]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={Number(minutes) === m ? 'active' : ''}
+                      onClick={() => setMinutes(String(m))}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={minutes}
+                  onChange={(e) => setMinutes(e.target.value)}
+                  style={{ width: 76 }}
+                  aria-label="Time limit in minutes"
+                />
+              </div>
+            </div>
+          </div>
 
-      <div className="row-actions np-foot">
-        <label className="inline switch" title="Shell, web, MCP and email tools wait for your OK">
-          <input
-            type="checkbox"
-            role="switch"
-            aria-checked={askFirst}
-            checked={askFirst}
-            onChange={(e) => setAskChoice(e.target.checked)}
-          />
-          <Icon name="hand" />
-          Ask me before risky tools
-        </label>
-        {slackStatus?.posts && (
-          <label
-            className="inline switch"
-            title={
-              slackStatus.replies
-                ? 'Progress goes to a Slack thread; replies there steer the project'
-                : 'Progress goes to a Slack thread'
-            }
-          >
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={slack}
-              checked={slack}
-              onChange={(e) => setSlackChoice(e.target.checked)}
+          <label>
+            Context &amp; background{' '}
+            <button
+              type="button"
+              className="link small"
+              disabled={drafting || (description.trim().length < 10 && goal.trim().length < 10)}
+              onClick={() => void draftGoal()}
+            >
+              <Icon name="bolt" size={12} /> {drafting ? 'Drafting OKR…' : 'Draft structured OKR'}
+            </button>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={OKR_EXAMPLE}
+              rows={2}
             />
-            <Icon name="hash" />
-            Post to Slack
           </label>
-        )}
-        <button
-          type="submit"
-          className="primary push"
-          disabled={busy || !goal.trim() || env.errors.length > 0}
-        >
-          {busy ? 'Starting…' : 'Start project'}
-        </button>
-      </div>
-      <p className="muted small" role="note">
-        {askFirst
-          ? 'Shell commands, web requests, MCP tools and emails wait for your approval on this project.'
-          : 'Agents run every tool without asking, including shell commands (not sandboxed) and emails. Turn on "Ask me" to approve them one by one.'}
-      </p>
+          {draftError && <p className="error small">{draftError}</p>}
+
+          <fieldset className="team-picker">
+            <legend className="small">
+              Custom Team ({team.size ? `${team.size} selected` : 'all agents'})
+            </legend>
+            <div className="team-options">
+              {[...agents.values()].map((a) => (
+                <label
+                  key={a.id}
+                  className={`agent-option${team.has(a.id) ? ' on' : ''}`}
+                  title={a.description}
+                >
+                  <input
+                    type="checkbox"
+                    checked={team.has(a.id)}
+                    onChange={() => toggle(a.id)}
+                    className="sr-only"
+                  />
+                  <Avatar name={a.name} avatar={a.avatar} size={22} />
+                  {a.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="launchpad-flags">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={keepGoing}
+                onChange={(e) => setKeepGoing(e.target.checked)}
+              />
+              Keep going until goal is met (no budget caps)
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={liveCheck}
+                onChange={(e) => setLiveCheck(e.target.checked)}
+              />
+              Verify deployed site is live before finishing
+            </label>
+            {slackStatus?.posts && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={slack}
+                  onChange={(e) => setSlackChoice(e.target.checked)}
+                />
+                Post updates to Slack thread
+              </label>
+            )}
+          </div>
+
+          <label>
+            Shell environment variables <span className="muted small">(NAME=value per line)</span>
+            <textarea
+              rows={2}
+              className="mono"
+              spellCheck={false}
+              value={envText}
+              onChange={(e) => setEnvText(e.target.value)}
+              placeholder={'AWS_PROFILE=gantrix-deploy\nAWS_REGION=us-east-1'}
+            />
+          </label>
+          {env.errors.map((message) => (
+            <p key={message} className="error small" role="alert">
+              {message}
+            </p>
+          ))}
+        </div>
+      )}
+
       {error && (
-        <p className="error" role="alert">
+        <p className="error small" role="alert">
           {error}
         </p>
       )}
@@ -568,7 +576,7 @@ function ProjectCard({
                   name={name(t.agentId)}
                   avatar={agents.get(t.agentId)?.avatar}
                   state={t.state}
-                  size={28}
+                  size={26}
                 />
               </li>
             ))}
@@ -646,33 +654,34 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
     <div className="stack">
       <header className="page-head">
         <div>
-          <h1>Projects</h1>
+          <h1>Launchpad</h1>
           <p className="muted">
-            Each project is a goal your agents work on together. Open one to follow it and steer it.
+            Orchestrate your team of agents across local Ollama, Gemini, ChatGPT, and Claude.
           </p>
+        </div>
+        <div className="segmented" role="tablist" aria-label="Work">
+          {(
+            [
+              ['projects', 'Threads'],
+              ['jobs', 'Jobs'],
+              ['agents', 'Live Agents'],
+            ] as const
+          ).map(([key, text]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              className={view === key ? 'active' : ''}
+              onClick={() => setView(key)}
+            >
+              {text}
+            </button>
+          ))}
         </div>
       </header>
 
-      <div className="segmented" role="tablist" aria-label="Work">
-        {(
-          [
-            ['projects', 'Projects'],
-            ['jobs', 'Jobs'],
-            ['agents', 'Running agents'],
-          ] as const
-        ).map(([key, text]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            className={view === key ? 'active' : ''}
-            onClick={() => setView(key)}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
+      {view === 'projects' && <NewProject embedded onClose={() => {}} />}
 
       {view === 'agents' && (
         <>
@@ -683,28 +692,28 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
       {view === 'jobs' && (
         <>
           <JobsPanel />
-          <p className="muted small">
-            Each run of a job is a project: open the Projects tab to follow it.
-          </p>
+          <p className="muted small">Each run of a job creates a thread under Launchpad.</p>
         </>
       )}
       {view === 'projects' && <PrScanSettings taskId="github-pr-scan" builtIn />}
 
       {view === 'projects' && (
         <>
-          <div className="segmented" role="tablist" aria-label="Filter projects">
-            {tabs.map(([key, text, n]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={filter === key}
-                className={filter === key ? 'active' : ''}
-                onClick={() => setFilter(key)}
-              >
-                {text} <span className="count num">{n}</span>
-              </button>
-            ))}
+          <div className="row-actions">
+            <div className="segmented small-seg" role="tablist" aria-label="Filter projects">
+              {tabs.map(([key, text, n]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === key}
+                  className={filter === key ? 'active' : ''}
+                  onClick={() => setFilter(key)}
+                >
+                  {text} <span className="count num">{n}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {error && (
@@ -721,19 +730,16 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
           )}
           {data && !all.length && (
             <section className="card empty">
-              <img src="/gant.svg" alt="" width="96" height="78" />
-              <h2>No projects yet</h2>
+              <img src="/gant.svg" alt="" width="76" height="62" />
+              <h2>Ready for your first thread</h2>
               <p className="muted">
-                Add agents with skills, or run <code>npm run gantrix -- team add</code> for a
-                ready-made team. Then start your first project.
+                Type a goal in the launchpad above, or jump into <a href="#/meetings">Team Chat</a>{' '}
+                to brainstorm with your agents first.
               </p>
-              <a className="button primary" href="#/new/project">
-                <Icon name="plus" /> New project
-              </a>
             </section>
           )}
           {data && all.length > 0 && !shown.length && (
-            <p className="muted">Nothing here right now.</p>
+            <p className="muted">Nothing in this filter right now.</p>
           )}
           {shown.length > 0 && (
             <ul className="projects">

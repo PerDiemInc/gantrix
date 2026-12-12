@@ -579,7 +579,7 @@ export async function deleteTask(deps: EngineDeps, taskId: string): Promise<Dele
   return 'deleted';
 }
 
-/** Renames a project or turns its Slack updates on or off. */
+/** Renames a project or updates its Slack, approval, model, or deploy settings. */
 export async function updateTask(
   deps: EngineDeps,
   taskId: string,
@@ -588,6 +588,8 @@ export async function updateTask(
     slack?: boolean | undefined;
     liveCheck?: boolean | undefined;
     keepGoing?: boolean | undefined;
+    approveAll?: boolean | undefined;
+    agentModels?: Record<string, AgentModelChoice> | null | undefined;
     /** Replaces every variable; {} removes them. */
     shellEnv?: Record<string, string> | undefined;
   },
@@ -601,6 +603,15 @@ export async function updateTask(
         ...(input.name !== undefined ? { name: input.name?.trim() || null } : {}),
         ...(input.slack !== undefined ? { slack: input.slack } : {}),
         ...(input.liveCheck !== undefined ? { liveCheck: input.liveCheck } : {}),
+        ...(input.approveAll !== undefined ? { approveAll: input.approveAll } : {}),
+        ...(input.agentModels !== undefined
+          ? {
+              agentModels:
+                input.agentModels && Object.keys(input.agentModels).length
+                  ? input.agentModels
+                  : null,
+            }
+          : {}),
         ...(input.keepGoing !== undefined
           ? {
               budget: sql`jsonb_set(${tasks.budget}, '{keepGoing}', ${input.keepGoing ? 'true' : 'false'}::jsonb)`,

@@ -1,5 +1,7 @@
 import {
   type AgentDto,
+  type AgentModelChoice,
+  type ApprovalDto,
   isTerminal,
   mentionedAgents,
   type StreamEvent,
@@ -9,7 +11,10 @@ import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 
 import { api } from '../api.ts';
 import { label } from '../format.ts';
 import { chatMarkdown } from '../markdown.ts';
+import { parseToolCall } from '../utils/tool-format.ts';
 import { Icon, type IconName } from './Icon.tsx';
+import { ModelCombobox } from './ModelPicker.tsx';
+import { QuestionCard } from './QuestionCard.tsx';
 import { Avatar } from './ui.tsx';
 
 type Speaker = 'planner' | 'agent' | 'judge' | 'you' | 'system';
@@ -136,7 +141,6 @@ export function meetingLines(
               : `Starting "${title}".`,
           );
         } else if (e.status === 'judging') {
-          // The latest output is on the step; earlier attempts' replies are in the Logs page.
           const out =
             s && s.attempt === e.attempt && s.output
               ? clip(s.output)
@@ -160,7 +164,7 @@ export function meetingLines(
         break;
       }
       case 'step.tool_call':
-        say(e, 'agent', who(e.stepId), `${e.tool} ${clip(e.summary, 140)}`, true, e.tool);
+        say(e, 'agent', who(e.stepId), `${e.tool} ${clip(e.summary, 180)}`, true, e.tool);
         break;
       case 'approval.requested':
         say(
@@ -239,24 +243,108 @@ export function mentionOptions<A extends { name: string }>(team: readonly A[], q
   return team.filter((a) => a.name.toLowerCase().startsWith(q)).slice(0, 8);
 }
 
-type TeamMember = Pick<AgentDto, 'id' | 'name'> & { avatar?: string | null };
+type TeamMember = Pick<AgentDto, 'id' | 'name'> & {
+  avatar?: string | null;
+  model?: string | null;
+  connectionId?: string | null;
+};
+
+function ToolCallRow({
+  line,
+  onOpenFile,
+}: {
+  line: Line;
+  onOpenFile?: ((path: string) => void) | undefined;
+}) {
+  if (!line.tool) {
+    return (
+      <div className="tool-card tool-note">
+        <Icon name="check" size={12} />
+        <span className="muted small">
+          <b>{line.name}</b> {line.text}
+        </span>
+      </div>
+    );
+  }
+  const parsed = parseToolCall(line.tool, line.text);
+  if (parsed.kind === 'shell') {
+    return (
+      <div className="tool-card tool-shell">
+        <div className="tool-card-head">
+          <Icon name="terminal" size={12} />
+          <span className="small">
+            <b>{line.name}</b> · shell
+          </span>
+        </div>
+        <pre className="tool-shell-cmd mono">$ {parsed.command}</pre>
+      </div>
+    );
+  }
+  if (parsed.kind === 'write') {
+    return (
+      <div className="tool-card tool-write">
+        <Icon name="code" size={12} />
+        <span className="small">
+          <b>{line.name}</b> wrote <code className="mono">{parsed.filePath ?? parsed.detail}</code>
+        </span>
+        {parsed.filePath && onOpenFile && (
+          <button
+            type="button"
+            className="link small push"
+            onClick={() => onOpenFile(parsed.filePath!)}
+          >
+            Inspect →
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="tool-card tool-generic">
+      <Icon
+        name={parsed.kind === 'web' ? 'globe' : parsed.kind === 'deploy' ? 'play' : 'file'}
+        size={12}
+      />
+      <span className="small muted">
+        <b>{line.name}</b> · {parsed.headline}
+      </span>
+      {parsed.filePath && onOpenFile && (
+        <button
+          type="button"
+          className="link small push"
+          onClick={() => onOpenFile(parsed.filePath!)}
+        >
+          Open
+        </button>
+      )}
+    </div>
+  );
+}
 
 function Composer({
   task,
   agentNames,
   to,
   setTo,
+  onReload,
+  onSlash,
 }: {
   task: TaskDetailDto;
-  agentNames: Map<string, { name: string }>;
+  agentNames: Map<
+    string,
+    { name: string; avatar?: string | null; model?: string | null; connectionId?: string | null }
+  >;
   to: string;
   setTo: (stepId: string) => void;
+  onReload?: (() => void) | undefined;
+  onSlash?: ((cmd: string) => boolean) | undefined;
 }) {
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [mention, setMention] = useState<{ start: number; query: string }>();
   const [highlight, setHighlight] = useState(0);
+  const [editingModelFor, setEditingModelFor] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const open = task.steps.filter((s) => OPEN_STEP.has(s.status));
   const team: TeamMember[] = [...agentNames.entries()]
@@ -269,22 +357,58 @@ function Composer({
     ? ''
     : taggedSteps.length === 1
       ? `Goes to ${tagged[0]?.name} on ${taggedSteps[0]?.key}.`
-      : `The planner gives this to ${tagged.map((a) => a.name).join(', ')}.`;
+      : `Planner routes this to ${tagged.map((a) => a.name).join(', ')}.`;
+
+  const updateProjectModel = async (agentId: string, choice: AgentModelChoice | null) => {
+    setError('');
+    try {
+      const next: Record<string, AgentModelChoice> = { ...(task.agentModels ?? {}) };
+      if (choice && (choice.connectionId || choice.model)) next[agentId] = choice;
+      else delete next[agentId];
+      await api.patch(`/api/tasks/${task.id}`, {
+        agentModels: Object.keys(next).length ? next : null,
+      });
+      onReload?.();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  const toggleApproveMode = async (approveAll: boolean) => {
+    setError('');
+    try {
+      await api.patch(`/api/tasks/${task.id}`, { approveAll });
+      onReload?.();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
   if (isTerminal(task.status)) {
     return (
-      <p className="muted small">
+      <p className="muted small composer-closed">
         {task.status === 'needs_attention'
-          ? 'The project is stopped. Resume or add time to keep going.'
-          : 'This project has finished. Start a new project to keep going.'}
+          ? 'Project is paused. Resume or extend budget to continue.'
+          : 'This project has finished. Start a new thread from the sidebar.'}
       </p>
     );
   }
+
   const send = async (e: FormEvent) => {
     e.preventDefault();
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith('/') && onSlash?.(trimmed)) {
+      setText('');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      await api.post(`/api/tasks/${task.id}/messages`, { text, ...(to ? { stepId: to } : {}) });
+      await api.post(`/api/tasks/${task.id}/messages`, {
+        text: trimmed,
+        ...(to ? { stepId: to } : {}),
+      });
       setText('');
       setMention(undefined);
     } catch (err) {
@@ -292,11 +416,13 @@ function Composer({
     }
     setBusy(false);
   };
+
   const track = (value: string, caret: number) => {
     setText(value);
     setMention(mentionQuery(value, caret));
     setHighlight(0);
   };
+
   const pick = (agent: TeamMember) => {
     if (!mention) return;
     const end = mention.start + 1 + mention.query.length;
@@ -310,6 +436,7 @@ function Composer({
       input.current?.setSelectionRange(caret, caret);
     });
   };
+
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (options.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -332,75 +459,164 @@ function Composer({
     }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send(e);
   };
+
   return (
-    <form className="composer" onSubmit={(e) => void send(e)}>
-      <label className="sr-only" htmlFor="chat-to">
-        Send to
-      </label>
-      <select id="chat-to" value={to} onChange={(e) => setTo(e.target.value)}>
-        <option value="">Everyone (the plan changes after running tasks finish)</option>
-        {open.map((s) => (
-          <option key={s.id} value={s.id}>
-            {(s.agentId && agentNames.get(s.agentId)?.name) || 'agent'} · {s.key} ({label(s.status)}
-            )
-          </option>
-        ))}
-      </select>
-      <label className="sr-only" htmlFor="chat-text">
-        Message
-      </label>
-      <div className="mention-field">
-        <textarea
-          id="chat-text"
-          ref={input}
-          rows={2}
-          value={text}
-          onChange={(e) => track(e.target.value, e.target.selectionStart)}
-          onBlur={() => setMention(undefined)}
-          placeholder={
-            to
-              ? 'A note for this agent; it reads it before its next turn.'
-              : 'Change the plan, add a requirement, correct a mistake… Type @ to tag an agent.'
-          }
-          role="combobox"
-          aria-expanded={options.length > 0}
-          aria-controls="chat-mentions"
-          aria-autocomplete="list"
-          aria-activedescendant={options.length ? `chat-mention-${highlight}` : undefined}
-          onKeyDown={onKeyDown}
-        />
-        {options.length > 0 && (
-          <div id="chat-mentions" className="mention-list" role="listbox" aria-label="Agents">
-            {options.map((a, i) => (
-              <div
-                key={a.id}
-                id={`chat-mention-${i}`}
-                role="option"
-                tabIndex={-1}
-                aria-selected={i === highlight}
-                className={`mention-option${i === highlight ? ' active' : ''}`}
-                // mousedown, not click: a click would blur the textarea and close the list first
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(a);
-                }}
-                onMouseEnter={() => setHighlight(i)}
-              >
-                <Avatar name={a.name} avatar={a.avatar ?? null} size={20} />
-                {a.name}
+    <div className="t3-composer-wrap">
+      {team.length > 0 && (
+        <div className="composer-agents-bar">
+          {team.slice(0, 8).map((a) => {
+            const override = task.agentModels?.[a.id];
+            const modelLabel = override?.model || a.model || 'default';
+            const editing = editingModelFor === a.id;
+            return (
+              <div key={a.id} className="composer-agent-chip-wrap">
+                <button
+                  type="button"
+                  className={`composer-agent-chip${editing ? ' active' : ''}`}
+                  onClick={() => setEditingModelFor(editing ? null : a.id)}
+                  title={`Click to hot-swap ${a.name}'s model for this project`}
+                >
+                  <Avatar name={a.name} avatar={a.avatar ?? null} size={16} />
+                  <span>@{a.name}</span>
+                  <span className="mono muted">{modelLabel}</span>
+                  <Icon name="chevronDown" size={11} />
+                </button>
+                {editing && (
+                  <div className="composer-popover">
+                    <div className="composer-popover-head">
+                      <strong>Swap model for @{a.name}</strong>
+                      <button
+                        type="button"
+                        className="link small"
+                        onClick={() => {
+                          void updateProjectModel(a.id, null);
+                          setEditingModelFor(null);
+                        }}
+                      >
+                        Use agent default
+                      </button>
+                    </div>
+                    <ModelCombobox
+                      compact
+                      connectionId={(override ? override.connectionId : a.connectionId) ?? ''}
+                      model={(override ? override.model : a.model) ?? ''}
+                      onChange={(v) => {
+                        void updateProjectModel(a.id, {
+                          connectionId: v.connectionId || null,
+                          model: v.model || null,
+                        });
+                        setEditingModelFor(null);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
-            ))}
+            );
+          })}
+        </div>
+      )}
+
+      <form className="t3-composer" onSubmit={(e) => void send(e)}>
+        <div className="mention-field">
+          <textarea
+            id="chat-text"
+            ref={input}
+            rows={2}
+            value={text}
+            onChange={(e) => track(e.target.value, e.target.selectionStart)}
+            onBlur={() => setMention(undefined)}
+            placeholder={
+              to
+                ? 'Steer this agent before its next turn…'
+                : 'Steer the team, tag @agent, or use /board /files /preview /stop…'
+            }
+            role="combobox"
+            aria-expanded={options.length > 0}
+            aria-controls="chat-mentions"
+            aria-autocomplete="list"
+            aria-activedescendant={options.length ? `chat-mention-${highlight}` : undefined}
+            onKeyDown={onKeyDown}
+          />
+          {options.length > 0 && (
+            <div id="chat-mentions" className="mention-list" role="listbox" aria-label="Agents">
+              {options.map((a, i) => (
+                <div
+                  key={a.id}
+                  id={`chat-mention-${i}`}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={i === highlight}
+                  className={`mention-option${i === highlight ? ' active' : ''}`}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(a);
+                  }}
+                  onMouseEnter={() => setHighlight(i)}
+                >
+                  <Avatar name={a.name} avatar={a.avatar ?? null} size={20} />
+                  {a.name}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="t3-composer-bar">
+          <div className="t3-composer-left">
+            <select
+              id="chat-to"
+              className="compact-select"
+              aria-label="Send to"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            >
+              <option value="">Everyone (team replan)</option>
+              {open.map((s) => (
+                <option key={s.id} value={s.id}>
+                  @{(s.agentId && agentNames.get(s.agentId)?.name) || 'agent'} · {s.key}
+                </option>
+              ))}
+            </select>
+
+            <div
+              className="segmented tiny-seg"
+              role="tablist"
+              aria-label="Execution permission mode"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!task.approveAll}
+                className={!task.approveAll ? 'active' : ''}
+                onClick={() => void toggleApproveMode(false)}
+                title="Ask before running risky tools (shell, web, MCP, email)"
+              >
+                <Icon name="hand" size={11} /> Ask
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={task.approveAll}
+                className={task.approveAll ? 'active' : ''}
+                onClick={() => void toggleApproveMode(true)}
+                title="Auto-approve tools for autonomous execution"
+              >
+                <Icon name="bolt" size={11} /> Auto
+              </button>
+            </div>
+            {route && <span className="muted small">{route}</span>}
           </div>
-        )}
-      </div>
-      <div className="composer-foot">
-        <span className="muted small">{route || 'Ctrl or Cmd + Enter sends'}</span>
-        <button type="submit" className="primary" disabled={busy || !text.trim()}>
-          <Icon name="send" size={14} /> {busy ? 'Sending…' : 'Send'}
-        </button>
-      </div>
-      {error && <p className="error">{error}</p>}
-    </form>
+
+          <div className="t3-composer-right">
+            <span className="muted small hide-sm">⌘↵</span>
+            <button type="submit" className="primary small" disabled={busy || !text.trim()}>
+              <Icon name="send" size={13} /> {busy ? 'Sending…' : 'Send'}
+            </button>
+          </div>
+        </div>
+        {error && <p className="error small">{error}</p>}
+      </form>
+    </div>
   );
 }
 
@@ -417,25 +633,62 @@ export function Meeting({
   agentNames,
   target,
   onTarget,
+  pendingApprovals = [],
+  onDecideApproval,
+  onReload,
+  onOpenFile,
+  onSlash,
+  agentFilter,
 }: {
   task: TaskDetailDto;
   events: StreamEvent[];
-  agentNames: Map<string, { name: string }>;
+  agentNames: Map<
+    string,
+    { name: string; avatar?: string | null; model?: string | null; connectionId?: string | null }
+  >;
   target: string;
   onTarget: (stepId: string) => void;
+  pendingApprovals?: ApprovalDto[];
+  onDecideApproval?: (approvalId: string, approved: boolean) => void;
+  onReload?: () => void;
+  onOpenFile?: (path: string) => void;
+  onSlash?: (cmd: string) => boolean;
+  agentFilter?: string | null;
 }) {
-  const lines = meetingLines(events, task, agentNames);
-  const avatarOf = new Map(
-    [...agentNames.values()].map((a) => [a.name, (a as { avatar?: string | null }).avatar ?? null]),
-  );
+  const allLines = meetingLines(events, task, agentNames);
+  const lines = agentFilter
+    ? allLines.filter(
+        (l) => l.name === agentFilter || l.speaker === 'you' || l.speaker === 'system',
+      )
+    : allLines;
+  const keys = new Map(task.steps.map((s) => [s.id, s.key]));
+  const avatarOf = new Map([...agentNames.values()].map((a) => [a.name, a.avatar ?? null]));
   const end = useRef<HTMLLIElement>(null);
-  // Follow the conversation as it grows, like a chat.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line arrives
+
+  // Keyboard shortcut: Cmd+Enter approves the first pending tool approval when not typing
   useEffect(() => {
-    // Braces matter: scrollIntoView returns a Promise in current Chrome, and React would treat a
-    // returned value as the effect's cleanup function.
+    const firstTool = pendingApprovals.find((a) => a.tool !== 'ask_user');
+    if (!firstTool || !onDecideApproval) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        onDecideApproval(firstTool.id, true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        onDecideApproval(firstTool.id, false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingApprovals, onDecideApproval]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line or approval arrives
+  useEffect(() => {
     void end.current?.scrollIntoView({ block: 'nearest' });
-  }, [lines.length]);
+  }, [lines.length, pendingApprovals.length]);
+
   return (
     <div className="meeting">
       <ol className="meeting-lines" aria-live="polite" aria-relevant="additions">
@@ -444,27 +697,38 @@ export function Meeting({
             return (
               <li key={`a${item.id}`} className="line aside">
                 <span aria-hidden="true" />
-                <details className="asides">
-                  <summary>{asideSummary(item.lines)}</summary>
-                  <ul>
+                <details className="asides-card">
+                  <summary>
+                    <Icon name="terminal" size={12} />
+                    <span>{asideSummary(item.lines)}</span>
+                  </summary>
+                  <div className="asides-body">
                     {item.lines.map((l) => (
-                      <li key={l.id}>{l.text}</li>
+                      <ToolCallRow key={l.id} line={l} onOpenFile={onOpenFile} />
                     ))}
-                  </ul>
+                  </div>
                 </details>
               </li>
             );
           }
           const l = item.kind === 'line' ? item.line : item.lines[0];
           if (!l) return null;
+          if (l.aside) {
+            return (
+              <li key={l.id} className="line aside">
+                <span aria-hidden="true" />
+                <ToolCallRow line={l} onOpenFile={onOpenFile} />
+              </li>
+            );
+          }
           const at = new Date(l.at);
           return (
-            <li key={l.id} className={`line line-${l.speaker}${l.aside ? ' aside' : ''}`}>
+            <li key={l.id} className={`line line-${l.speaker}`}>
               {l.speaker === 'agent' ? (
-                <Avatar name={l.name} avatar={avatarOf.get(l.name)} size={32} />
+                <Avatar name={l.name} avatar={avatarOf.get(l.name)} size={30} />
               ) : (
                 <span className={`speaker speaker-${l.speaker}`} aria-hidden="true">
-                  <Icon name={SPEAKER_ICON[l.speaker]} size={16} />
+                  <Icon name={SPEAKER_ICON[l.speaker]} size={15} />
                 </span>
               )}
               <div className="bubble">
@@ -474,7 +738,7 @@ export function Meeting({
                     {at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                   </time>
                 </div>
-                {l.aside || l.speaker === 'you' ? (
+                {l.speaker === 'you' ? (
                   <p>{l.text}</p>
                 ) : (
                   <div
@@ -487,9 +751,60 @@ export function Meeting({
             </li>
           );
         })}
+
+        {pendingApprovals.map((a) => {
+          const st = task.steps.find((x) => x.id === a.stepId);
+          const who = `${(st?.agentId && agentNames.get(st.agentId)?.name) || 'An agent'} · ${keys.get(a.stepId) ?? 'task'}`;
+          return (
+            <li key={`ap-${a.id}`} className="line line-inline-approval">
+              {a.tool === 'ask_user' ? (
+                <QuestionCard
+                  id={a.id}
+                  taskId={task.id}
+                  stepId={a.stepId}
+                  who={who}
+                  args={a.args}
+                  onDone={() => onReload?.()}
+                />
+              ) : (
+                <section className="inline-approval-card" aria-label="Tool approval required">
+                  <div className="inline-approval-head">
+                    <Icon name="hand" size={14} />
+                    <strong>{who}</strong> wants to run <code className="mono">{a.tool}</code>
+                  </div>
+                  <pre className="tool-shell-cmd mono">{JSON.stringify(a.args, null, 2)}</pre>
+                  <div className="inline-approval-actions">
+                    <button
+                      type="button"
+                      className="primary small"
+                      onClick={() => onDecideApproval?.(a.id, true)}
+                    >
+                      <Icon name="check" size={13} /> Approve <kbd className="kbd">⌘↵</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost danger small"
+                      onClick={() => onDecideApproval?.(a.id, false)}
+                    >
+                      <Icon name="x" size={13} /> Deny <kbd className="kbd">Esc</kbd>
+                    </button>
+                  </div>
+                </section>
+              )}
+            </li>
+          );
+        })}
+
         <li ref={end} className="line-end" />
       </ol>
-      <Composer task={task} agentNames={agentNames} to={target} setTo={onTarget} />
+      <Composer
+        task={task}
+        agentNames={agentNames}
+        to={target}
+        setTo={onTarget}
+        onReload={onReload}
+        onSlash={onSlash}
+      />
     </div>
   );
 }

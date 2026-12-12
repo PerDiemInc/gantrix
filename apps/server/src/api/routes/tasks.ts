@@ -96,6 +96,14 @@ const UpdateTask = z.object({
   slack: z.boolean().optional(),
   liveCheck: z.boolean().optional(),
   keepGoing: z.boolean().optional(),
+  approveAll: z.boolean().optional(),
+  agentModels: z
+    .record(
+      z.uuid(),
+      z.object({ connectionId: z.uuid().nullable(), model: z.string().min(1).max(200).nullable() }),
+    )
+    .nullable()
+    .optional(),
   shellEnv: ShellEnv.optional(),
 });
 const SuggestGoal = z.object({ description: z.string().trim().min(10).max(8_000) });
@@ -365,6 +373,11 @@ export function taskRoutes(app: FastifyInstance, deps: ApiDeps): void {
         400,
         "Slack isn't set up: add a bot token and a channel on the Settings page (Slack).",
       );
+    }
+    if (input.agentModels) {
+      for (const choice of Object.values(input.agentModels)) {
+        await requireModelFor(db, choice.connectionId, choice.model);
+      }
     }
     await updateTask(deps, task.id, input);
     return getTask(task.id);

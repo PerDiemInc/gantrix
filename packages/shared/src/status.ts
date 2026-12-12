@@ -44,6 +44,7 @@ export const MODEL_PROVIDERS = [
   'ollama',
   'openai',
   'anthropic',
+  'gemini',
   'claude-code',
   'codex',
   'http',

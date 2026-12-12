@@ -10,6 +10,8 @@ const TIMEOUT_MS = 5_000;
 const CACHE_MS = 60_000;
 /** Claude Code takes these aliases (and full model ids typed by hand). */
 const CLAUDE_CODE_MODELS = ['sonnet', 'opus', 'haiku'];
+/** Fallback Gemini models when the API doesn't return a list yet. */
+const GEMINI_FALLBACK_MODELS = ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
 
 async function getJson(url: string, headers: Record<string, string>): Promise<unknown> {
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -39,6 +41,17 @@ export async function listModels(
     return (body.models ?? []).flatMap((m) => (m.name ? [m.name] : []));
   }
   const { bearer, apiKey, rest } = splitAuth(headers);
+  if (provider === 'gemini') {
+    const key = bearer ?? apiKey ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
+    if (!key) return GEMINI_FALLBACK_MODELS;
+    const found = ids(
+      await getJson(`${base}/models`, {
+        ...rest,
+        authorization: `Bearer ${key}`,
+      }),
+    ).map((m) => m.replace(/^models\//, ''));
+    return found.length ? found : GEMINI_FALLBACK_MODELS;
+  }
   if (provider === 'openai') {
     const key = bearer ?? apiKey ?? process.env.OPENAI_API_KEY;
     return ids(
