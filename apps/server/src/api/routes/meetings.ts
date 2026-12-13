@@ -1,13 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DEFAULT_MODEL } from '@gantrix/shared';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { agentSkills, agents, skills } from '../../db/schema.ts';
+import { agentSkills, agents, skills, tasks } from '../../db/schema.ts';
 import { modelDefaults } from '../../engine/deps.ts';
-import { resolveModelSpec } from '../../models/connections.ts';
+import { isLocalUrl, resolveModelSpec } from '../../models/connections.ts';
 import { createChatModel } from '../../models/provider.ts';
+import { projectFacts } from '../../slack/facts.ts';
 import { HttpError, parse } from '../http.ts';
 import type { ApiDeps } from '../server.ts';
 
@@ -25,6 +27,8 @@ const Turn = z.object({
     .max(40),
   peers: z.array(z.string().max(100)).max(24).optional(),
   round: z.number().int().min(1).max(10).optional(),
+  mode: z.enum(['adhoc', 'planned']).optional(),
+  taskId: z.uuid().nullable().optional(),
 });
 
 /** A single bounded discussion turn. No tools are exposed in meeting chat. */
@@ -59,13 +63,37 @@ export function meetingRoutes(app: FastifyInstance, { db, config }: ApiDeps): vo
         'Meeting chat requires a chat model, not a coding CLI. Choose another model.',
       );
     }
+
+    let projectContext = '';
+    if (input.taskId) {
+      const task = await db.query.tasks.findFirst({ where: eq(tasks.id, input.taskId) });
+      if (task) {
+        const facts = await projectFacts(db, task, true);
+        projectContext = [
+          'This is a PLANNED MEETING tied to an active project/goal. Stay grounded in these live project facts and align your recommendations directly to the goal:',
+          `Project goal: ${task.goal}`,
+          facts,
+        ].join('\n');
+      }
+    }
+
+    const provider = spec.provider ?? 'ollama';
+    const isLocal = provider === 'ollama' || (spec.baseUrl ? isLocalUrl(spec.baseUrl) : false);
+    const resolvedModel = spec.model ?? DEFAULT_MODEL;
     const model = createChatModel(spec, 'worker', modelDefaults(config), 0);
     const system = new SystemMessage(
       [
         `You are ${agent.name}. ${agent.description}`,
         agent.systemPrompt,
         ...instructions,
-        'You are in a live multi-agent team room. Respond only as yourself in first person. Build directly on what teammates said, challenge assumptions constructively, or tag another teammate with @name when handing off a question. Be concise and distinguish suggestions from completed work. You have no execution tools in this room.',
+        input.mode === 'planned' && projectContext
+          ? projectContext
+          : 'You are in a live multi-agent team room. Respond only as yourself in first person. Build directly on what teammates said, challenge assumptions constructively, or tag another teammate with @name when handing off a question. Be concise and distinguish suggestions from completed work. You have no execution tools in this room.',
+        ...(input.mode === 'planned' && projectContext
+          ? [
+              'Respond as yourself in first person. Build on teammates, call out risks or dependencies, and suggest concrete next actions for this project.',
+            ]
+          : []),
         ...(input.peers?.length
           ? [
               `Other teammates in this room: ${input.peers.filter((p) => p !== agent.name).join(', ')}.`,
@@ -89,6 +117,7 @@ export function meetingRoutes(app: FastifyInstance, { db, config }: ApiDeps): vo
       'content-type': 'application/x-ndjson; charset=utf-8',
       'cache-control': 'no-store',
     });
+    reply.raw.write(`${JSON.stringify({ meta: { model: resolvedModel, provider, isLocal } })}\n`);
     try {
       const stream = await model.stream([system, conversation], { signal });
       for await (const chunk of stream) {
@@ -103,16 +132,16 @@ export function meetingRoutes(app: FastifyInstance, { db, config }: ApiDeps): vo
                     : '',
                 )
                 .join('');
-        if (text) reply.raw.write(JSON.stringify({ text }) + '\n');
+        if (text) reply.raw.write(`${JSON.stringify({ text })}\n`);
       }
       if (!controller.signal.aborted)
         reply.raw.write(
-          JSON.stringify(signal.aborted ? { error: 'Model timed out.' } : { done: true }) + '\n',
+          `${JSON.stringify(signal.aborted ? { error: 'Model timed out.' } : { done: true })}\n`,
         );
     } catch {
       if (!controller.signal.aborted)
         reply.raw.write(
-          JSON.stringify({ error: 'Model failed or timed out. Try another model.' }) + '\n',
+          `${JSON.stringify({ error: 'Model failed or timed out. Try another model.' })}\n`,
         );
     } finally {
       reply.raw.off('close', abort);

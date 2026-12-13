@@ -1,6 +1,7 @@
 import {
   type AgentDto,
   isTerminal,
+  type LiveAgentDto,
   type LiveDto,
   projectTitle,
   type TaskListItem,
@@ -36,6 +37,7 @@ export function WorkspaceShell({
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [projects, setProjects] = useState<TaskListItem[]>([]);
   const [agents, setAgents] = useState<AgentDto[]>([]);
+  const [liveAgents, setLiveAgents] = useState<LiveAgentDto[]>([]);
   const [health, setHealth] = useState<{ api: boolean; localModels: number; activeAgents: number }>(
     { api: true, localModels: 0, activeAgents: 0 },
   );
@@ -70,11 +72,27 @@ export function WorkspaceShell({
             (sum, s) => sum + (s.available ? s.models.length : 0),
             0,
           );
+          setLiveAgents(live.agents);
           setHealth({ api: true, localModels, activeAgents: live.agents.length });
         })
         .catch(() => setHealth((h) => ({ ...h, api: false })));
     };
     loadSidebar();
+    const poll = setInterval(() => {
+      if (!document.hidden) {
+        api
+          .get<LiveDto>('/api/live')
+          .then((live) => {
+            const localModels = live.servers.reduce(
+              (sum, s) => sum + (s.available ? s.models.length : 0),
+              0,
+            );
+            setLiveAgents(live.agents);
+            setHealth({ api: true, localModels, activeAgents: live.agents.length });
+          })
+          .catch(() => {});
+      }
+    }, 5_000);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsub = subscribe('/api/stream', () => {
       if (timer) return;
@@ -84,6 +102,7 @@ export function WorkspaceShell({
       }, 600);
     });
     return () => {
+      clearInterval(poll);
       if (timer) clearTimeout(timer);
       unsub();
     };
@@ -147,7 +166,8 @@ export function WorkspaceShell({
   const primaryNav: { id: string; href: string; label: string; icon: IconName; badge?: number }[] =
     [
       { id: 'projects', href: '#/projects', label: 'Launchpad', icon: 'layers' },
-      { id: 'meetings', href: '#/meetings', label: 'Team Chat', icon: 'chat' },
+      { id: 'meetings', href: '#/meetings', label: 'Meetings', icon: 'chat' },
+      { id: 'jobs', href: '#/jobs', label: 'Scheduled / Cron', icon: 'clock' },
       { id: 'connections', href: '#/connections', label: 'Models', icon: 'cpu' },
       { id: 'agents', href: '#/agents', label: 'Agents', icon: 'bot' },
       { id: 'skills', href: '#/skills', label: 'Skills', icon: 'sparkles' },
@@ -213,6 +233,34 @@ export function WorkspaceShell({
           ))}
         </nav>
 
+        {liveAgents.length > 0 && (
+          <div className="ws-running-box">
+            <div className="ws-section-head">
+              <span>Running ({liveAgents.length})</span>
+              <a href="#/live" className="muted small">
+                All
+              </a>
+            </div>
+            <ul className="ws-running-list" aria-label="Running agents">
+              {liveAgents.slice(0, 5).map((a) => (
+                <li key={a.id}>
+                  <a
+                    href={`#/projects/${a.taskId}`}
+                    className="ws-running-item"
+                    title={`${a.agentName} · ${a.stepTitle ?? a.role} · ${a.model} (${a.isLocal ? 'Local' : 'Cloud'})`}
+                  >
+                    <span className="ws-status-dot s-running pulse" aria-hidden="true" />
+                    <span className="ws-thread-title">{a.agentName}</span>
+                    <span className={`locality-pill ${a.isLocal ? 'local' : 'cloud'}`}>
+                      {a.isLocal ? 'Local' : 'Cloud'}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         <div className="ws-threads-section">
           <div className="ws-section-head">
             <span>Threads</span>
@@ -255,12 +303,12 @@ export function WorkspaceShell({
         <footer className="ws-side-footer">
           <div className="ws-footer-links">
             <a
-              href="#/jobs"
-              className={`ws-mini-link${route.page === 'jobs' ? ' active' : ''}`}
-              title="Scheduled Jobs"
+              href="#/connect/slack"
+              className={`ws-mini-link${route.page === 'connect' ? ' active' : ''}`}
+              title="Connect Slack"
             >
-              <Icon name="clock" size={14} />
-              <span>Jobs</span>
+              <Icon name="hash" size={14} />
+              <span>Slack</span>
             </a>
             <a
               href="#/settings"

@@ -25,6 +25,7 @@ import { computeLineDiff, highlightCodeLine } from '../../src/utils/syntax.ts';
 import {
   createRoom,
   orderSpeakers,
+  resolveAgentLocality,
   splitThinking,
   synthesizeGoalFromRoom,
 } from '../../src/utils/team-chat.ts';
@@ -164,6 +165,40 @@ describe('Team Room agent-to-agent chat helpers', () => {
     const goal = synthesizeGoalFromRoom(room);
     expect(goal).toContain('Plan a dark mode token system');
     expect(goal).toContain('cto: Use CSS custom properties');
+
+    const planned = createRoom('Sprint Sync', ['a1'], {
+      mode: 'planned',
+      projectId: 'p-1',
+      projectTitle: 'WhatsApp CMO',
+    });
+    expect(planned.mode).toBe('planned');
+    expect(planned.projectId).toBe('p-1');
+
+    const localLoc = resolveAgentLocality({ connectionId: null, model: 'qwen3:8b' }, undefined, []);
+    expect(localLoc.isLocal).toBe(true);
+    expect(localLoc.providerLabel).toBe('Ollama');
+
+    const cloudLoc = resolveAgentLocality(
+      { connectionId: 'c1', model: 'gemini-2.5-pro' },
+      undefined,
+      [
+        {
+          id: 'c1',
+          name: 'google-gemini',
+          provider: 'gemini',
+          baseUrl: null,
+          effectiveUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          headers: {},
+          isLocal: false,
+          request: null,
+          settings: {},
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+    );
+    expect(cloudLoc.isLocal).toBe(false);
+    expect(cloudLoc.providerLabel).toBe('Gemini');
   });
 });
 
@@ -241,7 +276,9 @@ describe('T3 UI component render smoke tests', () => {
     expect(hubHtml).toContain('Ollama');
 
     const roomHtml = renderToStaticMarkup(createElement(MeetingsPage));
-    expect(roomHtml).toContain('Team Chat');
+    expect(roomHtml).toContain('Meetings');
+    expect(roomHtml).toContain('Ad-hoc');
+    expect(roomHtml).toContain('Planned');
     expect(roomHtml).toContain('Promote to Project');
     expect(roomHtml).toContain('1R');
     expect(roomHtml).toContain('2R');

@@ -1,4 +1,4 @@
-import { isTerminal, type StepStatus, type StreamEvent } from '@gantrix/shared';
+import { type ConnectionDto, isTerminal, type StepStatus, type StreamEvent } from '@gantrix/shared';
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { FilePreview, previewKind } from '../components/FilePreview.tsx';
@@ -16,6 +16,7 @@ import { type AgentState, Avatar, StatusPill } from '../components/ui.tsx';
 import { type InspectorTab, WorkspaceInspector } from '../components/WorkspaceInspector.tsx';
 import { duration, label, short } from '../format.ts';
 import { useAgents, useNow, useTask } from '../hooks.ts';
+import { resolveAgentLocality } from '../utils/team-chat.ts';
 
 export function eventText(e: StreamEvent, keys: Map<string, string>): string {
   switch (e.type) {
@@ -118,7 +119,14 @@ function agentStateOf(statuses: StepStatus[]): AgentState {
 export function TaskPage({ id }: { id: string }) {
   const { task, events, error, reload } = useTask(id);
   const agents = useAgents();
+  const [connections, setConnections] = useState<ConnectionDto[]>([]);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .get<ConnectionDto[]>('/api/connections')
+      .then(setConnections)
+      .catch(() => setConnections([]));
+  }, []);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('board');
@@ -345,6 +353,14 @@ export function TaskPage({ id }: { id: string }) {
                   const mine = current.filter((s) => s.agentId === a.id);
                   const st = agentStateOf(mine.map((s) => s.status));
                   const busyStep = mine.find((s) => ACTIVE_STEP.has(s.status));
+                  const override = task.agentModels?.[a.id];
+                  const loc = resolveAgentLocality(
+                    a,
+                    override
+                      ? { connectionId: override.connectionId ?? '', model: override.model ?? '' }
+                      : undefined,
+                    connections,
+                  );
                   const filtered = agentFilter === a.name;
                   return (
                     <button
@@ -352,10 +368,11 @@ export function TaskPage({ id }: { id: string }) {
                       type="button"
                       className={`presence-pill${filtered ? ' active' : ''}`}
                       onClick={() => setAgentFilter(filtered ? null : a.name)}
-                      title={`${a.name} (${st})${busyStep ? ` · ${busyStep.title}` : ''} · Click to filter chat`}
+                      title={`${a.name} (${st}) · ${loc.isLocal ? 'Local' : 'Cloud'} (${loc.providerLabel} · ${loc.modelLabel})${busyStep ? ` · ${busyStep.title}` : ''} · Click to filter chat`}
                     >
                       <Avatar name={a.name} avatar={a.avatar} state={st} size={22} />
                       <span className="small">{a.name}</span>
+                      <span className={`locality-dot ${loc.locality}`} aria-hidden="true" />
                     </button>
                   );
                 })}

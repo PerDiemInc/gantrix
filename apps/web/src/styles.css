@@ -4352,3 +4352,196 @@ main.ws-main-bleed {
   flex-direction: column;
   gap: 6px;
 }
+
+/* 3 Modes Cards, Live In-Progress Meeting Banner, & Running Agents Local/Cloud Indicators */
+.mode-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  transition: border-color 140ms var(--ease), background 140ms var(--ease);
+}
+.mode-card:hover,
+.mode-card.active {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+.mode-card-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+.mode-card p {
+  margin: 0;
+  line-height: 1.35;
+}
+.mode-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+.mode-tag.mode-planned {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.mode-tag.mode-adhoc {
+  color: var(--s-succeeded);
+  border-color: color-mix(in srgb, var(--s-succeeded) 40%, transparent);
+  background: color-mix(in srgb, var(--s-succeeded) 12%, transparent);
+}
+.mode-tag.mode-cron {
+  color: var(--s-judging);
+  border-color: color-mix(in srgb, var(--s-judging) 40%, transparent);
+  background: color-mix(in srgb, var(--s-judging) 12%, transparent);
+}
+
+.room-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.room-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.meeting-live-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 16px;
+  background: color-mix(in srgb, var(--s-running) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--s-running) 40%, var(--border));
+  font-size: 12.5px;
+}
+.meeting-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--s-running);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--s-running) 25%, transparent);
+  animation: gantrix-pulse 1.4s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes gantrix-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+.meeting-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  background: color-mix(in srgb, var(--s-succeeded) 12%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--s-succeeded) 35%, var(--border));
+  color: var(--s-succeeded);
+}
+.composer-agent-chip.speaking {
+  border-color: var(--s-running);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-running) 20%, transparent);
+}
+.locality-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.locality-dot.local {
+  background: var(--s-succeeded);
+}
+.locality-dot.cloud {
+  background: var(--accent);
+}
+
+.ws-running-box {
+  padding: 8px 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.ws-running-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ws-running-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--s-running) 8%, transparent);
+}
+.ws-running-item:hover {
+  background: var(--surface-2);
+}
+
+.live-agents-strip {
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--s-running) 35%, var(--border));
+  background: color-mix(in srgb, var(--s-running) 6%, var(--surface));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.live-agents-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.live-agents-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.live-agent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.live-agent-pill:hover {
+  border-color: var(--accent);
+}
+
+@media (max-width: 800px) {
+  .mode-cards {
+    grid-template-columns: 1fr;
+  }
+}

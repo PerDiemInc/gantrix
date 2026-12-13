@@ -2,6 +2,8 @@ import {
   type AgentModelChoice,
   EXAMPLES,
   isTerminal,
+  type LiveAgentDto,
+  type LiveDto,
   LOCAL_AGENTS,
   type LocalAgentDto,
   type LocalAgentId,
@@ -628,6 +630,51 @@ type Filter = 'all' | 'active' | 'you' | 'done';
 
 export type WorkView = 'projects' | 'jobs' | 'agents';
 
+function RunningAgentsBanner() {
+  const [running, setRunning] = useState<LiveAgentDto[]>([]);
+  useEffect(() => {
+    let live = true;
+    const load = () => {
+      if (document.hidden) return;
+      api
+        .get<LiveDto>('/api/live')
+        .then((d) => live && setRunning(d.agents))
+        .catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 5_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!running.length) return null;
+  return (
+    <section className="live-agents-strip" aria-label="Currently running agents">
+      <div className="live-agents-strip-head">
+        <span className="meeting-live-dot" aria-hidden="true" />
+        <strong>Running now ({running.length})</strong>
+        <span className="muted small">Live local &amp; cloud executions</span>
+        <a href="#/live" className="muted small push">
+          Details ↗
+        </a>
+      </div>
+      <div className="live-agents-chips">
+        {running.map((a) => (
+          <a key={a.id} href={`#/projects/${a.taskId}`} className="live-agent-pill">
+            <Avatar name={a.agentName} avatar={a.avatar} state="working" size={20} />
+            <b>{a.agentName}</b>
+            <span className="muted small">{a.stepTitle ?? a.role}</span>
+            <span className={`locality-pill ${a.isLocal ? 'local' : 'cloud'}`}>
+              {a.isLocal ? 'Local' : 'Cloud'} · {a.model}
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkView }) {
   const { data, error } = useLive(
     () => api.get<TaskListItem[]>('/api/tasks?limit=100'),
@@ -662,9 +709,9 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
         <div className="segmented" role="tablist" aria-label="Work">
           {(
             [
-              ['projects', 'Threads'],
-              ['jobs', 'Jobs'],
-              ['agents', 'Live Agents'],
+              ['projects', 'Planned Projects'],
+              ['jobs', 'Scheduled / Cron'],
+              ['agents', 'Running Agents'],
             ] as const
           ).map(([key, text]) => (
             <button
@@ -680,6 +727,51 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
           ))}
         </div>
       </header>
+
+      {/* 3 First-Class Modes: Planned Project/Meeting · Ad-hoc Chat · Scheduled/Cron */}
+      <section className="mode-cards" aria-label="Workspace modes">
+        <button
+          type="button"
+          className={`mode-card${view === 'projects' ? ' active' : ''}`}
+          onClick={() => setView('projects')}
+        >
+          <div className="mode-card-top">
+            <Icon name="layers" size={15} />
+            <strong>Planned Project &amp; Meeting</strong>
+            <span className="mode-tag mode-planned push">Goal</span>
+          </div>
+          <p className="muted small">
+            Break a goal into a Gantt plan, execute with agents, and hold project-linked meetings.
+          </p>
+        </button>
+        <a href="#/meetings" className="mode-card">
+          <div className="mode-card-top">
+            <Icon name="chat" size={15} />
+            <strong>Ad-hoc Team Chat</strong>
+            <span className="mode-tag mode-adhoc push">Live</span>
+          </div>
+          <p className="muted small">
+            Spin up a spontaneous multi-agent room where agents debate across local &amp; cloud
+            models.
+          </p>
+        </a>
+        <button
+          type="button"
+          className={`mode-card${view === 'jobs' ? ' active' : ''}`}
+          onClick={() => setView('jobs')}
+        >
+          <div className="mode-card-top">
+            <Icon name="clock" size={15} />
+            <strong>Scheduled / Cron</strong>
+            <span className="mode-tag mode-cron push">Cron</span>
+          </div>
+          <p className="muted small">
+            Save repeatable ordered agent workflows that run automatically on a cron schedule.
+          </p>
+        </button>
+      </section>
+
+      <RunningAgentsBanner />
 
       {view === 'projects' && <NewProject embedded onClose={() => {}} />}
 

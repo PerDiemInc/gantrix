@@ -1,40 +1,66 @@
-import type { AgentDto, TaskDto } from '@gantrix/shared';
+import {
+  type AgentDto,
+  type ConnectionDto,
+  projectTitle,
+  type TaskDto,
+  type TaskListItem,
+} from '@gantrix/shared';
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api, getToken } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
 import { mentionOptions, mentionQuery } from '../components/Meeting.tsx';
 import { ModelCombobox } from '../components/ModelPicker.tsx';
 import { Avatar } from '../components/ui.tsx';
-import { ago } from '../format.ts';
-import { go } from '../hooks.ts';
+import { ago, duration } from '../format.ts';
+import { go, useNow } from '../hooks.ts';
 import { chatMarkdown } from '../markdown.ts';
 import {
   createRoom,
   loadRooms,
+  type MeetingMode,
   orderSpeakers,
   type RoomMessage,
   type RoomModelChoice,
+  resolveAgentLocality,
   saveRooms,
   splitThinking,
   synthesizeGoalFromRoom,
   type TeamRoom,
 } from '../utils/team-chat.ts';
 
+interface ActiveSpeaker {
+  agentId: string;
+  name: string;
+  round: number;
+  total: number;
+  model: string;
+  provider: string;
+  isLocal: boolean;
+  startedAt: number;
+  upNext: string[];
+}
+
+function MeetingTimer({ startedAt }: { startedAt: number }) {
+  const now = useNow(1000, true);
+  return <span className="mono">{duration(Math.max(0, now - startedAt))}</span>;
+}
+
 export function MeetingsPage() {
   const [agents, setAgents] = useState<AgentDto[]>([]);
+  const [connections, setConnections] = useState<ConnectionDto[]>([]);
+  const [projects, setProjects] = useState<TaskListItem[]>([]);
   const [rooms, setRooms] = useState<TeamRoom[]>(() => {
     const saved = loadRooms();
-    return saved.length ? saved : [createRoom('Architecture & Strategy')];
+    return saved.length ? saved : [createRoom('Ad-hoc Strategy Chat', [], { mode: 'adhoc' })];
   });
   const [activeId, setActiveId] = useState<string>(() => rooms[0]?.id ?? '');
   const [draft, setDraft] = useState('');
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
-  const [speaking, setSpeaking] = useState<{ name: string; round: number; total: number } | null>(
-    null,
-  );
+  const [speaking, setSpeaking] = useState<ActiveSpeaker | null>(null);
   const [partial, setPartial] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [promoting, setPromoting] = useState(false);
   const [editingModelFor, setEditingModelFor] = useState<string | null>(null);
   const [showRoster, setShowRoster] = useState(false);
@@ -57,7 +83,6 @@ export function MeetingsPage() {
     api.get<AgentDto[]>('/api/agents').then(
       (list) => {
         setAgents(list);
-        // Auto-select first 3 agents in an empty brand-new room so users can start chatting immediately.
         setRooms((prev) =>
           prev.map((r) =>
             r.agentIds.length === 0 && r.messages.length === 0 && list.length > 0
@@ -68,18 +93,30 @@ export function MeetingsPage() {
       },
       (e: Error) => setError(e.message),
     );
+    api
+      .get<ConnectionDto[]>('/api/connections')
+      .then(setConnections)
+      .catch(() => setConnections([]));
+    api
+      .get<TaskListItem[]>('/api/tasks?limit=40')
+      .then(setProjects)
+      .catch(() => setProjects([]));
     return () => activeAbort.current?.abort();
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on new message or streaming chunk
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [room.messages.length, partial]);
+  }, [room.messages.length, partial, speaking?.name]);
 
   const agentMap = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents]);
   const pickedAgents = useMemo(
     () => room.agentIds.flatMap((id) => (agentMap.has(id) ? [agentMap.get(id)!] : [])),
     [room.agentIds, agentMap],
+  );
+  const linkedProject = useMemo(
+    () => (room.projectId ? (projects.find((p) => p.id === room.projectId) ?? null) : null),
+    [projects, room.projectId],
   );
 
   const patchRoom = (updater: (r: TeamRoom) => TeamRoom) => {
@@ -90,22 +127,33 @@ export function MeetingsPage() {
     );
   };
 
-  const newRoom = () => {
+  const newRoom = (mode: MeetingMode = 'adhoc') => {
+    const firstProj = mode === 'planned' ? projects[0] : undefined;
     const next = createRoom(
-      `Team Room ${rooms.length + 1}`,
+      mode === 'planned'
+        ? firstProj
+          ? `Planned: ${projectTitle(firstProj).slice(0, 34)}`
+          : `Planned Meeting ${rooms.length + 1}`
+        : `Ad-hoc Chat ${rooms.length + 1}`,
       agents.slice(0, Math.min(3, agents.length)).map((a) => a.id),
+      {
+        mode,
+        projectId: firstProj?.id ?? null,
+        projectTitle: firstProj ? projectTitle(firstProj) : null,
+      },
     );
     setRooms((prev) => [next, ...prev]);
     setActiveId(next.id);
     setTarget('');
     setError('');
+    setNotice('');
   };
 
   const deleteRoom = (id: string) => {
     const remaining = rooms.filter((r) => r.id !== id);
     if (!remaining.length) {
       const fresh = createRoom(
-        'Team Room',
+        'Ad-hoc Strategy Chat',
         agents.slice(0, Math.min(3, agents.length)).map((a) => a.id),
       );
       setRooms([fresh]);
@@ -144,6 +192,7 @@ export function MeetingsPage() {
     activeAbort.current = controller;
     setBusy(true);
     setError('');
+    setNotice('');
     let transcript = [...initialTranscript];
     const peerNames = pickedAgents.map((a) => a.name);
 
@@ -157,10 +206,26 @@ export function MeetingsPage() {
           round > 1 ? lastMsg?.speaker : undefined,
           round === 1 ? explicitTarget : '',
         );
-        for (const agent of speakers) {
+        for (let idx = 0; idx < speakers.length; idx++) {
+          const agent = speakers[idx]!;
           if (controller.signal.aborted) break;
           const choice = room.modelChoices[agent.id];
-          setSpeaking({ name: agent.name, round, total: totalRounds });
+          const runtime = resolveAgentLocality(agent, choice, connections);
+          const upNext = speakers.slice(idx + 1).map((s) => s.name);
+          let activeMeta = {
+            model: runtime.modelLabel,
+            provider: runtime.providerLabel,
+            isLocal: runtime.isLocal,
+          };
+          setSpeaking({
+            agentId: agent.id,
+            name: agent.name,
+            round,
+            total: totalRounds,
+            ...activeMeta,
+            startedAt: Date.now(),
+            upNext,
+          });
           setPartial('');
           const response = await fetch('/api/meetings/turn', {
             method: 'POST',
@@ -180,6 +245,8 @@ export function MeetingsPage() {
                 : {}),
               peers: peerNames,
               round,
+              mode: room.mode,
+              ...(room.mode === 'planned' && room.projectId ? { taskId: room.projectId } : {}),
               history: transcript
                 .slice(-40)
                 .map((m) => ({ speaker: m.speaker, text: m.text.slice(0, 16000) })),
@@ -206,10 +273,15 @@ export function MeetingsPage() {
                 buffer = buffer.slice(newline + 1);
                 if (line.trim()) {
                   const item = JSON.parse(line) as {
+                    meta?: { model: string; provider: string; isLocal: boolean };
                     text?: string;
                     error?: string;
                     done?: boolean;
                   };
+                  if (item.meta) {
+                    activeMeta = item.meta;
+                    setSpeaking((cur) => (cur ? { ...cur, ...item.meta } : cur));
+                  }
                   if (item.error) throw new Error(item.error);
                   if (item.done) complete = true;
                   if (item.text) {
@@ -230,7 +302,9 @@ export function MeetingsPage() {
             speaker: agent.name,
             agentId: agent.id,
             text: text || 'No response.',
-            model: choice?.model || agent.model || 'default',
+            model: activeMeta.model,
+            provider: activeMeta.provider,
+            isLocal: activeMeta.isLocal,
             round,
             at: new Date().toISOString(),
           };
@@ -260,7 +334,8 @@ export function MeetingsPage() {
     };
     const nextTranscript = [...room.messages, userMsg];
     const autoTitle =
-      room.messages.length === 0 && room.title.startsWith('Team Room')
+      room.messages.length === 0 &&
+      (room.title.startsWith('Ad-hoc') || room.title.startsWith('Team Room'))
         ? text.slice(0, 44)
         : room.title;
     patchRoom((r) => ({ ...r, title: autoTitle, messages: nextTranscript }));
@@ -272,6 +347,21 @@ export function MeetingsPage() {
   const continueDiscussion = async () => {
     if (busy || !room.messages.length || !pickedAgents.length) return;
     await runRounds(room.messages, 1, room.messages.at(-1)?.text ?? '', '');
+  };
+
+  const sendSummaryToLinkedProject = async () => {
+    if (!room.projectId || !room.messages.length || promoting) return;
+    setPromoting(true);
+    setError('');
+    try {
+      await api.post(`/api/tasks/${room.projectId}/messages`, {
+        text: `Planned meeting summary ("${room.title}"):\n${synthesizeGoalFromRoom(room)}`,
+      });
+      setNotice('Sent meeting alignment notes straight to the linked project.');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setPromoting(false);
   };
 
   const promoteToProject = async () => {
@@ -343,52 +433,147 @@ export function MeetingsPage() {
     <div className="team-room-layout">
       <aside className="room-list-rail" aria-label="Team chat rooms">
         <div className="room-rail-head">
-          <h2>Team Chat</h2>
-          <button type="button" className="ghost small" onClick={newRoom}>
-            <Icon name="plus" size={13} /> New
-          </button>
+          <h2>Meetings</h2>
+          <div className="row-actions" style={{ marginTop: 0, gap: 4 }}>
+            <button
+              type="button"
+              className="ghost small"
+              onClick={() => newRoom('adhoc')}
+              title="Start a random ad-hoc chat"
+            >
+              + Ad-hoc
+            </button>
+            <button
+              type="button"
+              className="ghost small"
+              onClick={() => newRoom('planned')}
+              title="Start a planned meeting tied to a project/goal"
+            >
+              + Planned
+            </button>
+          </div>
         </div>
         <ul className="room-list">
-          {rooms.map((r) => (
-            <li key={r.id} className={`room-list-item${r.id === room.id ? ' active' : ''}`}>
-              <button
-                type="button"
-                className="room-select-btn"
-                onClick={() => {
-                  setActiveId(r.id);
-                  setTarget('');
-                  setError('');
-                }}
-              >
-                <span className="room-item-title">{r.title}</span>
-                <span className="muted small">
-                  {r.agentIds.length} agents · {r.messages.length} msgs · {ago(r.updatedAt)}
-                </span>
-              </button>
-              <button
-                type="button"
-                className="icon-btn room-del-btn"
-                aria-label={`Delete ${r.title}`}
-                onClick={() => deleteRoom(r.id)}
-              >
-                <Icon name="x" size={12} />
-              </button>
-            </li>
-          ))}
+          {rooms.map((r) => {
+            const isLive = busy && r.id === room.id;
+            return (
+              <li key={r.id} className={`room-list-item${r.id === room.id ? ' active' : ''}`}>
+                <button
+                  type="button"
+                  className="room-select-btn"
+                  onClick={() => {
+                    setActiveId(r.id);
+                    setTarget('');
+                    setError('');
+                    setNotice('');
+                  }}
+                >
+                  <span className="room-item-top">
+                    {isLive && (
+                      <span className="ws-status-dot s-running pulse" aria-hidden="true" />
+                    )}
+                    <span className="room-item-title">{r.title}</span>
+                  </span>
+                  <span className="muted small">
+                    <span className={`mode-tag mode-${r.mode}`}>
+                      {r.mode === 'planned' ? 'Planned' : 'Ad-hoc'}
+                    </span>{' '}
+                    · {r.agentIds.length} agents · {ago(r.updatedAt)}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn room-del-btn"
+                  aria-label={`Delete ${r.title}`}
+                  onClick={() => deleteRoom(r.id)}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </aside>
 
       <section className="room-main">
         <header className="room-header">
           <div className="room-header-left">
-            <input
-              className="room-title-input"
-              value={room.title}
-              aria-label="Room title"
-              onChange={(e) => patchRoom((r) => ({ ...r, title: e.target.value }))}
-            />
+            <div className="room-title-row">
+              <input
+                className="room-title-input"
+                value={room.title}
+                aria-label="Room title"
+                onChange={(e) => patchRoom((r) => ({ ...r, title: e.target.value }))}
+              />
+              <div className="segmented tiny-seg" role="tablist" aria-label="Meeting mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={room.mode === 'adhoc'}
+                  className={room.mode === 'adhoc' ? 'active' : ''}
+                  disabled={busy}
+                  onClick={() => patchRoom((r) => ({ ...r, mode: 'adhoc' }))}
+                  title="Spontaneous chat — no project attached"
+                >
+                  Ad-hoc
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={room.mode === 'planned'}
+                  className={room.mode === 'planned' ? 'active' : ''}
+                  disabled={busy}
+                  onClick={() =>
+                    patchRoom((r) => ({
+                      ...r,
+                      mode: 'planned',
+                      projectId: r.projectId ?? projects[0]?.id ?? null,
+                      projectTitle:
+                        r.projectTitle ?? (projects[0] ? projectTitle(projects[0]) : null),
+                    }))
+                  }
+                  title="Linked to a larger project/goal — agents read its live status"
+                >
+                  Planned
+                </button>
+              </div>
+              {room.mode === 'planned' && (
+                <select
+                  className="compact-select"
+                  aria-label="Linked project"
+                  value={room.projectId ?? ''}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const p = projects.find((x) => x.id === e.target.value);
+                    patchRoom((r) => ({
+                      ...r,
+                      projectId: p?.id ?? null,
+                      projectTitle: p ? projectTitle(p) : null,
+                    }));
+                  }}
+                >
+                  <option value="">Pick a project / goal…</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {projectTitle(p)} ({p.status})
+                    </option>
+                  ))}
+                </select>
+              )}
+              {room.mode === 'planned' && linkedProject && (
+                <a
+                  href={`#/projects/${linkedProject.id}`}
+                  className="muted small"
+                  title="Open linked project"
+                >
+                  Open project ↗
+                </a>
+              )}
+            </div>
             <span className="muted small">
-              {pickedAgents.length} active · agents see the shared thread &amp; reply to each other
+              {room.mode === 'planned' && linkedProject
+                ? `Planned meeting for "${projectTitle(linkedProject)}" · agents receive live project status & goal`
+                : `${pickedAgents.length} agents · Ad-hoc brainstorming across local & cloud models`}
             </span>
           </div>
           <div className="room-header-actions">
@@ -406,25 +591,77 @@ export function MeetingsPage() {
               onClick={() => void continueDiscussion()}
               title="Let the agents react to each other for one more round"
             >
-              <Icon name="sparkles" size={14} /> +1 Agent Round
+              <Icon name="sparkles" size={14} /> +1 Round
             </button>
-            <button
-              type="button"
-              className="primary small"
-              disabled={busy || promoting || !pickedAgents.length}
-              onClick={() => void promoteToProject()}
-              title="Convert this room's team, models, and discussion into an executable project"
-            >
-              <Icon name="play" size={13} /> {promoting ? 'Launching…' : 'Promote to Project'}
-            </button>
+            {room.mode === 'planned' && room.projectId ? (
+              <button
+                type="button"
+                className="primary small"
+                disabled={busy || promoting || !room.messages.length}
+                onClick={() => void sendSummaryToLinkedProject()}
+                title="Post meeting alignment notes into the linked project's Team Stream"
+              >
+                <Icon name="send" size={13} /> Send to Project
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="primary small"
+                disabled={busy || promoting || !pickedAgents.length}
+                onClick={() => void promoteToProject()}
+                title="Convert this room's team, models, and discussion into an executable project"
+              >
+                <Icon name="play" size={13} /> {promoting ? 'Launching…' : 'Promote to Project'}
+              </button>
+            )}
           </div>
         </header>
+
+        {/* Live Meeting In-Progress Indicator */}
+        {busy && speaking && (
+          <div className="meeting-live-banner" role="status" aria-live="polite">
+            <span className="meeting-live-dot" aria-hidden="true" />
+            <span className="meeting-live-text">
+              <strong>Meeting in progress</strong> · <b>@{speaking.name}</b> is{' '}
+              {partial ? 'responding' : 'thinking'}
+              <span className="thinking-dots" aria-hidden="true">
+                …
+              </span>
+            </span>
+            <span className={`locality-pill ${speaking.isLocal ? 'local' : 'cloud'}`}>
+              {speaking.isLocal ? 'Local' : 'Cloud'} · {speaking.provider} · {speaking.model}
+            </span>
+            <span className="muted small">
+              Round {speaking.round}/{speaking.total} ·{' '}
+              <MeetingTimer startedAt={speaking.startedAt} />
+            </span>
+            {speaking.upNext.length > 0 && (
+              <span className="muted small hide-sm">
+                Up next: {speaking.upNext.map((n) => `@${n}`).join(', ')}
+              </span>
+            )}
+            <button
+              type="button"
+              className="danger small push"
+              onClick={() => activeAbort.current?.abort()}
+            >
+              <Icon name="stop" size={12} /> Stop
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div className="meeting-notice-bar small" role="status">
+            <Icon name="check" size={13} /> {notice}
+          </div>
+        )}
 
         {showRoster && (
           <div className="room-roster-drawer">
             <div className="room-roster-grid">
               {agents.map((a) => {
                 const on = room.agentIds.includes(a.id);
+                const loc = resolveAgentLocality(a, room.modelChoices[a.id], connections);
                 return (
                   <button
                     key={a.id}
@@ -433,8 +670,11 @@ export function MeetingsPage() {
                     disabled={busy}
                     onClick={() => toggleAgent(a.id)}
                   >
-                    <Avatar name={a.name} avatar={a.avatar} size={24} />
+                    <Avatar name={a.name} avatar={a.avatar} size={22} />
                     <span>{a.name}</span>
+                    <span className={`locality-pill ${loc.locality}`}>
+                      {loc.isLocal ? 'Local' : 'Cloud'}
+                    </span>
                   </button>
                 );
               })}
@@ -450,17 +690,21 @@ export function MeetingsPage() {
                   <Avatar key={a.id} name={a.name} avatar={a.avatar} size={40} />
                 ))}
               </div>
-              <h3>Start a multi-agent team conversation</h3>
+              <h3>
+                {room.mode === 'planned'
+                  ? 'Start your planned project meeting'
+                  : 'Start an ad-hoc team conversation'}
+              </h3>
               <p className="muted">
-                Pick any combination of local (Ollama) and cloud (Gemini, ChatGPT, Claude) models
-                below. With <b>2+ rounds</b>, agents automatically respond to and critique each
-                other.
+                {room.mode === 'planned'
+                  ? 'Every teammate sees the linked project goal and live status. Use 2R or 3R so agents discuss tradeoffs together before sending decisions back to the project.'
+                  : 'Mix Local (Ollama) and Cloud (Gemini, ChatGPT, Claude) models per agent below. With 2+ rounds, agents reply to and critique each other automatically.'}
               </p>
               <div className="chips">
                 {[
-                  'Debate the best architecture for a realtime collaborative notes app.',
-                  'Review our onboarding flow and suggest 3 high-impact UX wins.',
-                  '@cto and @designer: align on a lightweight design system we can ship this week.',
+                  'Debate the best WhatsApp Business onboarding flow for a local service business.',
+                  'Review our current plan and call out the biggest risks and quick wins.',
+                  '@cto and @designer: align on a lightweight architecture we can ship today.',
                 ].map((prompt) => (
                   <button
                     key={prompt}
@@ -494,6 +738,12 @@ export function MeetingsPage() {
                   <div className="room-msg-head">
                     <strong>{m.speaker}</strong>
                     {m.model && <span className="model-tag mono">{m.model}</span>}
+                    {m.isLocal !== undefined && (
+                      <span className={`locality-pill ${m.isLocal ? 'local' : 'cloud'}`}>
+                        {m.isLocal ? 'Local' : 'Cloud'}
+                        {m.provider ? ` · ${m.provider}` : ''}
+                      </span>
+                    )}
                     {m.round && m.round > 1 && <span className="round-tag">Round {m.round}</span>}
                     <time className="muted small push" dateTime={m.at}>
                       {new Date(m.at).toLocaleTimeString([], {
@@ -542,15 +792,18 @@ export function MeetingsPage() {
               <div className="room-msg-body">
                 <div className="room-msg-head">
                   <strong>{speaking.name}</strong>
+                  <span className={`locality-pill ${speaking.isLocal ? 'local' : 'cloud'}`}>
+                    {speaking.isLocal ? 'Local' : 'Cloud'} · {speaking.model}
+                  </span>
                   <span className="pill s-running">
-                    Round {speaking.round}/{speaking.total} · thinking
+                    Round {speaking.round}/{speaking.total} · {partial ? 'responding' : 'thinking…'}
                   </span>
                 </div>
                 <div
                   className="md"
                   // biome-ignore lint/security/noDangerouslySetInnerHtml: chatMarkdown sanitizes HTML
                   dangerouslySetInnerHTML={{
-                    __html: chatMarkdown(partial || '…'),
+                    __html: chatMarkdown(partial || '_Thinking…_'),
                   }}
                 />
               </div>
@@ -566,23 +819,33 @@ export function MeetingsPage() {
             </p>
           )}
 
-          {/* Inline per-agent model switcher chips */}
+          {/* Inline per-agent model switcher chips with Local/Cloud badges */}
           <div className="composer-agents-bar">
             {pickedAgents.map((a) => {
               const choice = room.modelChoices[a.id];
-              const modelLabel = choice?.model || a.model || 'default';
+              const loc = resolveAgentLocality(a, choice, connections);
               const isEditing = editingModelFor === a.id;
+              const isSpeakingNow = speaking?.agentId === a.id;
               return (
                 <div key={a.id} className="composer-agent-chip-wrap">
                   <button
                     type="button"
-                    className={`composer-agent-chip${isEditing ? ' active' : ''}`}
+                    className={`composer-agent-chip${isEditing ? ' active' : ''}${isSpeakingNow ? ' speaking' : ''}`}
                     onClick={() => setEditingModelFor(isEditing ? null : a.id)}
-                    title={`Click to switch ${a.name}'s model mid-chat`}
+                    title={`${a.name} runs on ${loc.isLocal ? 'Local' : 'Cloud'} (${loc.providerLabel} · ${loc.modelLabel}). Click to hot-swap.`}
                   >
-                    <Avatar name={a.name} avatar={a.avatar} size={18} />
+                    <Avatar
+                      name={a.name}
+                      avatar={a.avatar}
+                      state={isSpeakingNow ? 'working' : 'idle'}
+                      size={18}
+                    />
                     <span>@{a.name}</span>
-                    <span className="mono muted">{modelLabel}</span>
+                    <span className="mono muted">{loc.modelLabel}</span>
+                    <span
+                      className={`locality-dot ${loc.locality}`}
+                      title={loc.isLocal ? 'Local' : 'Cloud'}
+                    />
                     <Icon name="chevronDown" size={11} />
                   </button>
                   {isEditing && (
@@ -636,7 +899,11 @@ export function MeetingsPage() {
                 }}
                 onBlur={() => setMention(undefined)}
                 onKeyDown={onComposerKey}
-                placeholder="Ask the team anything… Type @ to direct a teammate. Agents will discuss across rounds."
+                placeholder={
+                  room.mode === 'planned'
+                    ? 'Discuss the linked project with the team… Type @ to direct a teammate.'
+                    : 'Ask the team anything… Type @ to direct a teammate. Agents will discuss across rounds.'
+                }
               />
               {mentionChoices.length > 0 && (
                 <div className="mention-list" role="listbox" aria-label="Mention teammate">

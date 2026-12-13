@@ -1,4 +1,6 @@
-import { type AgentDto, mentionedAgents } from '@gantrix/shared';
+import { type AgentDto, type ConnectionDto, mentionedAgents } from '@gantrix/shared';
+
+export type MeetingMode = 'adhoc' | 'planned';
 
 export interface RoomModelChoice {
   connectionId: string;
@@ -11,6 +13,8 @@ export interface RoomMessage {
   agentId?: string;
   text: string;
   model?: string;
+  provider?: string;
+  isLocal?: boolean;
   round?: number;
   at: string;
 }
@@ -18,11 +22,21 @@ export interface RoomMessage {
 export interface TeamRoom {
   id: string;
   title: string;
+  mode: MeetingMode;
+  projectId?: string | null;
+  projectTitle?: string | null;
   agentIds: string[];
   modelChoices: Record<string, RoomModelChoice>;
   rounds: number;
   messages: RoomMessage[];
   updatedAt: string;
+}
+
+export interface AgentRuntimeLocality {
+  isLocal: boolean;
+  locality: 'local' | 'cloud';
+  providerLabel: string;
+  modelLabel: string;
 }
 
 const STORAGE_KEY = 'gantrix.team_rooms.v1';
@@ -31,10 +45,17 @@ export function makeRoomId(): string {
   return `room_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function createRoom(title = 'New Team Room', agentIds: string[] = []): TeamRoom {
+export function createRoom(
+  title = 'New Ad-hoc Chat',
+  agentIds: string[] = [],
+  opts: { mode?: MeetingMode; projectId?: string | null; projectTitle?: string | null } = {},
+): TeamRoom {
   return {
     id: makeRoomId(),
     title,
+    mode: opts.mode ?? 'adhoc',
+    projectId: opts.projectId ?? null,
+    projectTitle: opts.projectTitle ?? null,
     agentIds,
     modelChoices: {},
     rounds: 2,
@@ -49,13 +70,18 @@ export function loadRooms(): TeamRoom[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (r): r is TeamRoom =>
-        typeof r === 'object' &&
-        r !== null &&
-        typeof r.id === 'string' &&
-        Array.isArray(r.messages),
-    );
+    return parsed
+      .filter(
+        (r): r is TeamRoom =>
+          typeof r === 'object' &&
+          r !== null &&
+          typeof r.id === 'string' &&
+          Array.isArray(r.messages),
+      )
+      .map((r) => ({
+        ...r,
+        mode: r.mode === 'planned' ? 'planned' : 'adhoc',
+      }));
   } catch {
     return [];
   }
@@ -67,6 +93,48 @@ export function saveRooms(rooms: readonly TeamRoom[]): void {
   } catch {
     // ignore quota errors
   }
+}
+
+/** Resolves whether an agent will run Locally (Ollama / local server) or in the Cloud. */
+export function resolveAgentLocality(
+  agent: Pick<AgentDto, 'connectionId' | 'model'>,
+  choice: RoomModelChoice | undefined,
+  connections: readonly ConnectionDto[],
+): AgentRuntimeLocality {
+  const connId = choice ? choice.connectionId || null : agent.connectionId;
+  const modelLabel = (choice?.model?.trim() || agent.model || 'default').trim();
+  if (!connId) {
+    return {
+      isLocal: true,
+      locality: 'local',
+      providerLabel: 'Ollama',
+      modelLabel,
+    };
+  }
+  const conn = connections.find((c) => c.id === connId);
+  if (!conn) {
+    return {
+      isLocal: true,
+      locality: 'local',
+      providerLabel: 'Local',
+      modelLabel,
+    };
+  }
+  const providerNames: Record<string, string> = {
+    ollama: 'Ollama',
+    gemini: 'Gemini',
+    openai: 'OpenAI',
+    anthropic: 'Claude',
+    'claude-code': 'Claude CLI',
+    codex: 'Codex CLI',
+    http: 'HTTP',
+  };
+  return {
+    isLocal: conn.isLocal,
+    locality: conn.isLocal ? 'local' : 'cloud',
+    providerLabel: providerNames[conn.provider] ?? conn.name,
+    modelLabel,
+  };
 }
 
 /** Splits optional `<think>...</think>` blocks from reasoning models cleanly. */
