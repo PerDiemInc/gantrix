@@ -262,12 +262,19 @@ describe('T3 UI component render smoke tests', () => {
 
     const comboHtml = renderToStaticMarkup(
       createElement(ModelCombobox, {
+        compact: true,
         connectionId: '',
         model: 'gemini-2.5-pro',
         onChange: () => {},
       }),
     );
     expect(comboHtml).toContain('gemini-2.5-pro');
+    expect(comboHtml).toContain('Local &amp; Open Source');
+    expect(comboHtml).toContain('Thinking Level');
+    expect(comboHtml).toContain('Low');
+    expect(comboHtml).toContain('Medium');
+    expect(comboHtml).toContain('High');
+    expect(comboHtml).toContain('Extra');
 
     const hubHtml = renderToStaticMarkup(createElement(ConnectionsPage));
     expect(hubHtml).toContain('Models &amp; Providers');

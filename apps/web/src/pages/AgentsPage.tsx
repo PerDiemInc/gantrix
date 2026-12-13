@@ -4,7 +4,7 @@ import { api } from '../api.ts';
 import { AgentSetup } from '../components/AgentSetup.tsx';
 import { AvatarPicker } from '../components/AvatarPicker.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { ModelPicker } from '../components/ModelPicker.tsx';
+import { ModelCombobox, ModelPicker, ProviderGlyph } from '../components/ModelPicker.tsx';
 
 /** How long one run of this agent's task may take before it is stopped and retried. */
 function TimeLimit({ agent, onSaved }: { agent: AgentDto; onSaved: () => void }) {
@@ -442,12 +442,25 @@ export function AgentsPage() {
   const [skills, setSkills] = useState<SkillDto[]>([]);
   const [connections, setConnections] = useState<ConnectionDto[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [pickingModelFor, setPickingModelFor] = useState<string | null>(null);
   const load = () => {
     api.get<AgentDto[]>('/api/agents').then(setAgents);
     api.get<SkillDto[]>('/api/skills').then(setSkills);
     api.get<ConnectionDto[]>('/api/connections').then(setConnections);
   };
   useEffect(load, []);
+
+  const quickAssignModel = async (
+    agent: AgentDto,
+    next: { connectionId: string; model: string },
+  ) => {
+    await api.patch(`/api/agents/${agent.id}`, {
+      connectionId: next.connectionId || null,
+      model: next.model || null,
+    });
+    setPickingModelFor(null);
+    load();
+  };
 
   const remove = async (agent: AgentDto) => {
     if (!confirm(`Remove agent "${agent.name}"? Its unfinished steps will be replanned.`)) return;
@@ -484,16 +497,26 @@ export function AgentsPage() {
             const conn = connections.find((c) => c.id === a.connectionId);
             const isLocal = conn ? conn.isLocal : true;
             const isOpen = expandedId === a.id;
+            const isPicking = pickingModelFor === a.id;
             return (
-              <li key={a.id} className={`agent-card${isOpen ? ' expanded' : ''}`}>
+              <li key={a.id} className={`agent-card${isOpen || isPicking ? ' expanded' : ''}`}>
                 <div className="agent-card-top">
                   <AvatarPicker agent={a} onSaved={load} />
                   <div className="agent-card-title">
                     <strong>{a.name}</strong>
                     <div className="agent-card-meta">
-                      <span className={`locality-pill ${isLocal ? 'local' : 'cloud'}`}>
-                        {isLocal ? 'Local' : 'Cloud'} · {a.model ?? 'default'}
-                      </span>
+                      <button
+                        type="button"
+                        className={`agent-model-btn ${isLocal ? 'local' : 'cloud'}${isPicking ? ' active' : ''}`}
+                        title="Switch this agent's AI model (Local open-source, OpenAI, Claude, or Gemini)"
+                        onClick={() => setPickingModelFor(isPicking ? null : a.id)}
+                      >
+                        <ProviderGlyph kind={conn?.provider ?? 'ollama'} size={13} />
+                        <span>
+                          {isLocal ? 'Local' : 'Cloud'} · {a.model ?? 'default'}
+                        </span>
+                        <Icon name="chevronDown" size={11} />
+                      </button>
                       {a.slackConnectionId && (
                         <span className="pill s-succeeded" title="Connected to Slack">
                           Slack
@@ -509,6 +532,19 @@ export function AgentsPage() {
                     <Icon name="sliders" size={13} /> {isOpen ? 'Done' : 'Configure'}
                   </button>
                 </div>
+
+                {isPicking && (
+                  <div className="agent-quick-picker">
+                    <ModelCombobox
+                      compact
+                      connectionId={a.connectionId ?? ''}
+                      model={a.model ?? ''}
+                      onReset={() => void quickAssignModel(a, { connectionId: '', model: '' })}
+                      onChange={(next) => void quickAssignModel(a, next)}
+                      onClose={() => setPickingModelFor(null)}
+                    />
+                  </div>
+                )}
 
                 <p className="agent-card-desc">
                   {a.description || (

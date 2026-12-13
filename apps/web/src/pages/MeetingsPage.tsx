@@ -862,29 +862,9 @@ export function MeetingsPage() {
                     </button>
                   </div>
                   {isEditing && (
-                    <div className="composer-popover">
-                      <div className="composer-popover-head">
+                    <div className="composer-popover t3-mp-popover">
+                      <div className="composer-popover-head t3-mp-pop-bar">
                         <strong>Model for @{a.name}</strong>
-                        <button
-                          type="button"
-                          className="link small"
-                          onClick={() => {
-                            setAgentModel(a.id, undefined);
-                            setEditingModelFor(null);
-                          }}
-                        >
-                          Reset default
-                        </button>
-                      </div>
-                      <ModelCombobox
-                        compact
-                        modelServersOnly
-                        connectionId={choice?.connectionId ?? a.connectionId ?? ''}
-                        model={choice?.model ?? a.model ?? ''}
-                        onChange={(v) => setAgentModel(a.id, v)}
-                        onClose={() => setEditingModelFor(null)}
-                      />
-                      <div className="composer-popover-foot">
                         <button
                           type="button"
                           className="ghost danger small"
@@ -894,6 +874,19 @@ export function MeetingsPage() {
                           <Icon name="x" size={12} /> Remove from call
                         </button>
                       </div>
+                      <ModelCombobox
+                        compact
+                        modelServersOnly
+                        connectionId={choice?.connectionId ?? a.connectionId ?? ''}
+                        model={choice?.model ?? a.model ?? ''}
+                        accessLabel="Discussion"
+                        onReset={() => {
+                          setAgentModel(a.id, undefined);
+                          setEditingModelFor(null);
+                        }}
+                        onChange={(v) => setAgentModel(a.id, v)}
+                        onClose={() => setEditingModelFor(null)}
+                      />
                     </div>
                   )}
                 </div>

@@ -273,25 +273,28 @@ export function NewProject({
                   </button>
                 </div>
                 {isEditing && (
-                  <div className="composer-popover">
-                    <div className="composer-popover-head">
+                  <div className="composer-popover t3-mp-popover">
+                    <div className="composer-popover-head t3-mp-pop-bar">
                       <strong>Model for @{a.name}</strong>
                       <button
                         type="button"
-                        className="link small"
-                        onClick={() => {
-                          const { [a.id]: _, ...rest } = models;
-                          setModels(rest);
-                          setEditingModel(null);
-                        }}
+                        className="icon-btn"
+                        aria-label="Close model picker"
+                        onClick={() => setEditingModel(null)}
                       >
-                        Reset
+                        <Icon name="x" size={12} />
                       </button>
                     </div>
                     <ModelCombobox
                       compact
                       connectionId={(choice ? choice.connectionId : a.connectionId) ?? ''}
                       model={(choice ? choice.model : a.model) ?? ''}
+                      accessLabel={askFirst ? 'Ask first' : 'Full access'}
+                      onReset={() => {
+                        const { [a.id]: _, ...rest } = models;
+                        setModels(rest);
+                        setEditingModel(null);
+                      }}
                       onChange={(v) => {
                         setModels({
                           ...models,
