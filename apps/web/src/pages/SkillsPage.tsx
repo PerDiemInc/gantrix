@@ -866,7 +866,7 @@ export function SkillsPage() {
   };
 
   return (
-    <div className="stack">
+    <div className="stack apple-page">
       <header className="page-head">
         <div>
           <h1>Skills &amp; MCP Tools</h1>

@@ -731,13 +731,13 @@ export function SettingsPage() {
       .then(setData, (e: Error) => setError(e.message));
   }, []);
   return (
-    <div className="stack settings-page">
+    <div className="stack settings-page apple-page">
       <header className="page-head">
         <div>
           <h1>Settings</h1>
           <p className="muted">
             Saved in the database and applied at once, with nothing to restart. The default model is
-            on the <a href="#/agents">Agents</a> page.
+            on the <a href="#/agents">Team</a> page.
           </p>
         </div>
       </header>

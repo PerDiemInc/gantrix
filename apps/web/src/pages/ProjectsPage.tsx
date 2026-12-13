@@ -248,16 +248,30 @@ export function NewProject({
             const isEditing = editingModel === a.id;
             return (
               <div key={a.id} className="composer-agent-chip-wrap">
-                <button
-                  type="button"
-                  className={`composer-agent-chip${isEditing ? ' active' : ''}`}
-                  onClick={() => setEditingModel(isEditing ? null : a.id)}
-                >
-                  <Avatar name={a.name} avatar={a.avatar} size={16} />
-                  <span>@{a.name}</span>
-                  <span className="mono muted">{modelLabel}</span>
-                  <Icon name="chevronDown" size={11} />
-                </button>
+                <div className={`composer-agent-pill${isEditing ? ' active' : ''}`}>
+                  <button
+                    type="button"
+                    className="composer-agent-pill-main"
+                    onClick={() => setEditingModel(isEditing ? null : a.id)}
+                  >
+                    <Avatar name={a.name} avatar={a.avatar} size={16} />
+                    <span>@{a.name}</span>
+                    <span className="mono muted">{modelLabel}</span>
+                    <Icon name="chevronDown" size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    className="composer-agent-remove"
+                    title={`Remove @${a.name} from squad`}
+                    aria-label={`Remove @${a.name} from squad`}
+                    onClick={() => {
+                      toggle(a.id);
+                      if (editingModel === a.id) setEditingModel(null);
+                    }}
+                  >
+                    <Icon name="x" size={11} />
+                  </button>
+                </div>
                 {isEditing && (
                   <div className="composer-popover">
                     <div className="composer-popover-head">

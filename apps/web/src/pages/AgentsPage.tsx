@@ -338,6 +338,7 @@ function SlackChat({
 function DefaultModel() {
   const [saved, setSaved] = useState<DefaultModelDto | null>(null);
   const [value, setValue] = useState({ connectionId: '', model: '' });
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ok, setOk] = useState(false);
@@ -371,6 +372,7 @@ function DefaultModel() {
         }),
       );
       setOk(true);
+      setOpen(false);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -378,47 +380,58 @@ function DefaultModel() {
   };
 
   return (
-    <form className="card default-model" onSubmit={(e) => void save(e)}>
-      <h2>Default model</h2>
-      <p className="muted small">
-        The model that plans projects, judges every task, and runs each agent that has none of its
-        own. A change applies to the next task; there is nothing to restart.
-      </p>
-      {saved && (
-        <p className="small" aria-live="polite">
-          Now: <b className="mono">{saved.effective.model}</b>{' '}
-          {saved.effective.connection ? `on ${saved.effective.connection}` : 'on the local Ollama'}{' '}
-          <span
-            className={`pill ${saved.effective.isLocal ? 's-succeeded' : 's-awaiting_approval'}`}
-          >
-            {saved.effective.isLocal ? 'local' : 'cloud'}
-          </span>
-        </p>
-      )}
-      <ModelPicker
-        connectionId={value.connectionId}
-        model={value.model}
-        onChange={(v) => {
-          setValue(v);
-          setOk(false);
-        }}
-        emptyLabel={`Built-in (${saved?.builtIn ?? 'qwen3:8b'})`}
-        modelServersOnly
-      />
-      <div className="row-actions">
-        <button type="submit" className="primary" disabled={!dirty || busy}>
-          {busy ? 'Saving…' : 'Save default model'}
+    <form className="card default-model-bar" onSubmit={(e) => void save(e)}>
+      <div className="default-model-summary">
+        <div className="default-model-info">
+          <span className="muted small">Default model</span>
+          {saved ? (
+            <>
+              <strong className="mono">{saved.effective.model}</strong>
+              <span className={`locality-pill ${saved.effective.isLocal ? 'local' : 'cloud'}`}>
+                {saved.effective.isLocal ? 'Local' : 'Cloud'}
+                {saved.effective.connection ? ` · ${saved.effective.connection}` : ' · Ollama'}
+              </span>
+            </>
+          ) : (
+            <span className="muted small">Loading…</span>
+          )}
+          {ok && !dirty && !open && (
+            <span className="ok-note small" role="status">
+              <Icon name="check" size={13} /> Saved
+            </span>
+          )}
+        </div>
+        <button type="button" className="ghost small" onClick={() => setOpen((v) => !v)}>
+          {open ? 'Done' : 'Change'}
         </button>
-        {ok && !dirty && (
-          <span className="ok-note small" role="status">
-            <Icon name="check" size={14} /> Saved
-          </span>
-        )}
       </div>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+      {open && (
+        <div className="default-model-drawer stack">
+          <p className="muted small">
+            Plans projects, judges every task, and runs agents that don&apos;t specify their own
+            model. Changes apply immediately with no restart.
+          </p>
+          <ModelPicker
+            connectionId={value.connectionId}
+            model={value.model}
+            onChange={(v) => {
+              setValue(v);
+              setOk(false);
+            }}
+            emptyLabel={`Built-in (${saved?.builtIn ?? 'qwen3:8b'})`}
+            modelServersOnly
+          />
+          <div className="row-actions">
+            <button type="submit" className="primary small apple-cta" disabled={!dirty || busy}>
+              {busy ? 'Saving…' : 'Save default'}
+            </button>
+          </div>
+          {error && (
+            <p className="error small" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
       )}
     </form>
   );
@@ -428,6 +441,7 @@ export function AgentsPage() {
   const [agents, setAgents] = useState<AgentDto[]>([]);
   const [skills, setSkills] = useState<SkillDto[]>([]);
   const [connections, setConnections] = useState<ConnectionDto[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const load = () => {
     api.get<AgentDto[]>('/api/agents').then(setAgents);
     api.get<SkillDto[]>('/api/skills').then(setSkills);
@@ -441,59 +455,110 @@ export function AgentsPage() {
     load();
   };
   return (
-    <div className="stack">
-      <DefaultModel />
-      <section className="card">
-        <h2>Agents</h2>
-        {!agents.length && (
+    <div className="stack apple-page">
+      <header className="page-head">
+        <div>
+          <h1>Team</h1>
           <p className="muted">
-            No agents yet. The planner assigns each step to one of them. A first run adds a starter
-            team you can edit here, or press <b>New</b> and choose <b>Agent</b>.
+            Your AI company roster — each teammate brings its own skills, model, and Slack presence.
           </p>
-        )}
-        <ul className="cards">
-          {agents.map((a) => (
-            <li key={a.id} className="item">
-              <div className="item-head">
-                <AvatarPicker agent={a} onSaved={load} />
-                <strong>{a.name}</strong>
-                <span className="muted small">{a.maxConcurrency} at a time</span>
-                <AgentEditor
-                  key={`${a.id}-${a.updatedAt}`}
-                  agent={a}
-                  skills={skills}
-                  onSaved={load}
-                />
-                <button type="button" className="ghost danger small" onClick={() => void remove(a)}>
-                  Remove
-                </button>
-              </div>
-              <AgentSetup key={`setup-${a.id}`} agent={a} onSaved={load} />
-              <RunsOn agent={a} connections={connections} onSaved={load} />
-              <TimeLimit agent={a} onSaved={load} />
-              <SlackChat agent={a} connections={connections} onSaved={load} />
-              <p>
-                {a.description || (
-                  <span className="muted">
-                    No description: the planner reads this to pick agents.
-                  </span>
-                )}
-              </p>
-              <div className="chips">
-                {a.skills.length ? (
-                  a.skills.map((s) => (
-                    <span key={s.id} className="chip">
-                      {s.name}
+        </div>
+        <a href="#/new/agent" className="button primary small apple-cta">
+          <Icon name="plus" size={13} /> New Agent
+        </a>
+      </header>
+
+      <DefaultModel />
+
+      {!agents.length ? (
+        <section className="card empty">
+          <h2>No teammates yet</h2>
+          <p className="muted">Add an agent to start building your AI company team.</p>
+          <a href="#/new/agent" className="button primary apple-cta">
+            <Icon name="plus" size={13} /> New Agent
+          </a>
+        </section>
+      ) : (
+        <ul className="agents-grid" aria-label="Team agents">
+          {agents.map((a) => {
+            const conn = connections.find((c) => c.id === a.connectionId);
+            const isLocal = conn ? conn.isLocal : true;
+            const isOpen = expandedId === a.id;
+            return (
+              <li key={a.id} className={`agent-card${isOpen ? ' expanded' : ''}`}>
+                <div className="agent-card-top">
+                  <AvatarPicker agent={a} onSaved={load} />
+                  <div className="agent-card-title">
+                    <strong>{a.name}</strong>
+                    <div className="agent-card-meta">
+                      <span className={`locality-pill ${isLocal ? 'local' : 'cloud'}`}>
+                        {isLocal ? 'Local' : 'Cloud'} · {a.model ?? 'default'}
+                      </span>
+                      {a.slackConnectionId && (
+                        <span className="pill s-succeeded" title="Connected to Slack">
+                          Slack
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className={`ghost small push${isOpen ? ' active' : ''}`}
+                    onClick={() => setExpandedId(isOpen ? null : a.id)}
+                  >
+                    <Icon name="sliders" size={13} /> {isOpen ? 'Done' : 'Configure'}
+                  </button>
+                </div>
+
+                <p className="agent-card-desc">
+                  {a.description || (
+                    <span className="muted">
+                      No description yet — add one so the planner knows when to assign tasks.
                     </span>
-                  ))
-                ) : (
-                  <span className="muted small">no skills</span>
+                  )}
+                </p>
+
+                {a.skills.length > 0 && (
+                  <div className="chips">
+                    {a.skills.map((s) => (
+                      <span key={s.id} className="chip">
+                        {s.name}
+                      </span>
+                    ))}
+                  </div>
                 )}
-              </div>
-            </li>
-          ))}
+
+                {isOpen && (
+                  <div className="agent-settings-drawer stack">
+                    <RunsOn agent={a} connections={connections} onSaved={load} />
+                    <AgentSetup key={`setup-${a.id}`} agent={a} onSaved={load} />
+                    <TimeLimit agent={a} onSaved={load} />
+                    <SlackChat agent={a} connections={connections} onSaved={load} />
+                    <div className="agent-card-foot">
+                      <span className="muted small">Concurrency: {a.maxConcurrency} at a time</span>
+                      <div className="item-head-actions push">
+                        <AgentEditor
+                          key={`${a.id}-${a.updatedAt}`}
+                          agent={a}
+                          skills={skills}
+                          onSaved={load}
+                        />
+                        <button
+                          type="button"
+                          className="ghost danger small"
+                          onClick={() => void remove(a)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
-      </section>
+      )}
     </div>
   );
 }

@@ -643,7 +643,7 @@ export function ConnectionsPage() {
   const shownList = tab === 'models' ? modelConnections : serviceConnections;
 
   return (
-    <div className="stack">
+    <div className="stack apple-page">
       <header className="page-head">
         <div>
           <h1>Models & Providers</h1>

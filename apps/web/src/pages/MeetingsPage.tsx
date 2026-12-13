@@ -172,6 +172,20 @@ export function MeetingsPage() {
     if (target === id) setTarget('');
   };
 
+  const removeAgent = (id: string) => {
+    patchRoom((r) => {
+      const nextChoices = { ...r.modelChoices };
+      delete nextChoices[id];
+      return {
+        ...r,
+        agentIds: r.agentIds.filter((x) => x !== id),
+        modelChoices: nextChoices,
+      };
+    });
+    if (target === id) setTarget('');
+    if (editingModelFor === id) setEditingModelFor(null);
+  };
+
   const setAgentModel = (agentId: string, choice: RoomModelChoice | undefined) => {
     patchRoom((r) => {
       const next = { ...r.modelChoices };
@@ -813,26 +827,40 @@ export function MeetingsPage() {
               const isSpeakingNow = speaking?.agentId === a.id;
               return (
                 <div key={a.id} className="composer-agent-chip-wrap">
-                  <button
-                    type="button"
-                    className={`composer-agent-chip${isEditing ? ' active' : ''}${isSpeakingNow ? ' speaking' : ''}`}
-                    onClick={() => setEditingModelFor(isEditing ? null : a.id)}
-                    title={`${a.name} runs on ${loc.isLocal ? 'Local' : 'Cloud'} (${loc.providerLabel} · ${loc.modelLabel}). Click to hot-swap.`}
+                  <div
+                    className={`composer-agent-pill${isEditing ? ' active' : ''}${isSpeakingNow ? ' speaking' : ''}`}
                   >
-                    <Avatar
-                      name={a.name}
-                      avatar={a.avatar}
-                      state={isSpeakingNow ? 'working' : 'idle'}
-                      size={18}
-                    />
-                    <span>@{a.name}</span>
-                    <span className="mono muted">{loc.modelLabel}</span>
-                    <span
-                      className={`locality-dot ${loc.locality}`}
-                      title={loc.isLocal ? 'Local' : 'Cloud'}
-                    />
-                    <Icon name="chevronDown" size={11} />
-                  </button>
+                    <button
+                      type="button"
+                      className="composer-agent-pill-main"
+                      onClick={() => setEditingModelFor(isEditing ? null : a.id)}
+                      title={`${a.name} runs on ${loc.isLocal ? 'Local' : 'Cloud'} (${loc.providerLabel} · ${loc.modelLabel}). Click to hot-swap model.`}
+                    >
+                      <Avatar
+                        name={a.name}
+                        avatar={a.avatar}
+                        state={isSpeakingNow ? 'working' : 'idle'}
+                        size={18}
+                      />
+                      <span>@{a.name}</span>
+                      <span className="mono muted">{loc.modelLabel}</span>
+                      <span
+                        className={`locality-dot ${loc.locality}`}
+                        title={loc.isLocal ? 'Local' : 'Cloud'}
+                      />
+                      <Icon name="chevronDown" size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      className="composer-agent-remove"
+                      disabled={busy}
+                      title={`Remove @${a.name} from call`}
+                      aria-label={`Remove @${a.name} from call`}
+                      onClick={() => removeAgent(a.id)}
+                    >
+                      <Icon name="x" size={11} />
+                    </button>
+                  </div>
                   {isEditing && (
                     <div className="composer-popover">
                       <div className="composer-popover-head">
@@ -856,6 +884,16 @@ export function MeetingsPage() {
                         onChange={(v) => setAgentModel(a.id, v)}
                         onClose={() => setEditingModelFor(null)}
                       />
+                      <div className="composer-popover-foot">
+                        <button
+                          type="button"
+                          className="ghost danger small"
+                          disabled={busy}
+                          onClick={() => removeAgent(a.id)}
+                        >
+                          <Icon name="x" size={12} /> Remove from call
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
