@@ -21,6 +21,17 @@ services:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 2s
       retries: 30
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama-docker"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${GANTRIX_OLLAMA_DOCKER_PORT:-11436}:11434"]
+    volumes: ["ollama_models:/root/.ollama"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      retries: 20
 volumes:
   pgdata: {}
   valkeydata: {}
+  ollama_models: {}

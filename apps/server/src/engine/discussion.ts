@@ -250,13 +250,20 @@ async function ensureModelServer(
   const provider = spec.provider ?? (name.startsWith('openai/') ? 'openai' : 'ollama');
   if (provider !== 'ollama') return false;
   const model = spec.provider ? name : name.replace(/^ollama\//, '');
+  const usingDefault = !spec.baseUrl;
+  const mode = usingDefault ? config.OLLAMA_MODE : 'local';
   const status = await ensure(spec.baseUrl ?? config.OLLAMA_BASE_URL, {
     ...(spec.headers ? { headers: spec.headers } : {}),
+    mode,
   });
   if (!status.ok) throw new Error(status.message);
   if (!hasModel(status.models, model)) {
+    const pullHint =
+      mode === 'docker'
+        ? `docker compose --profile ollama-docker exec ollama ollama pull ${model}`
+        : `ollama pull ${model}`;
     throw new Error(
-      `Ollama is running, but the model "${model}" isn't downloaded. Run: ollama pull ${model}`,
+      `Ollama is running, but the model "${model}" isn't downloaded. Run: ${pullHint}`,
     );
   }
   return status.started;

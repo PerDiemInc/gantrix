@@ -5,12 +5,13 @@ import { loadConfig } from '../../src/config.ts';
 const base = { DATABASE_URL: 'postgres://x@localhost/db', REDIS_URL: 'redis://localhost' };
 
 describe('settings chosen in the dashboard', () => {
-  it('start at their defaults: tools run without asking, shared project folder, the local Ollama', () => {
+  it('start at their defaults: tools run without asking, shared project folder, Docker Ollama', () => {
     const c = loadConfig(base);
     expect(c).toMatchObject({
       GANTRIX_APPROVE_ALL: true,
       GANTRIX_ISOLATED_STEPS: false,
-      OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+      OLLAMA_MODE: 'docker',
+      OLLAMA_BASE_URL: 'http://127.0.0.1:11436',
       GANTRIX_LLM_CONCURRENCY: 2,
       GANTRIX_MAX_MINUTES: 60,
       GANTRIX_MAX_TOKENS: 200_000,
@@ -36,7 +37,8 @@ describe('settings chosen in the dashboard', () => {
     expect(c.GANTRIX_LLM_CONCURRENCY).toBe(4);
     // Set in the environment: ignored.
     expect(c.GANTRIX_APPROVE_ALL).toBe(true);
-    expect(c.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11434');
+    expect(c.OLLAMA_MODE).toBe('docker');
+    expect(c.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11436');
     expect(c.SLACK_BOT_TOKEN).toBeUndefined();
   });
 

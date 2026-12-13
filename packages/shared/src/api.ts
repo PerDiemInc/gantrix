@@ -7,7 +7,13 @@ import type {
   StepStatus,
   TaskStatus,
 } from './status.ts';
-import type { AgentModelChoice, Budget, HttpRequestConfig, SkillManifest } from './types.ts';
+import type {
+  AgentModelChoice,
+  Budget,
+  HttpRequestConfig,
+  OllamaMode,
+  SkillManifest,
+} from './types.ts';
 
 /** JSON shapes of the HTTP API, shared by the CLI and the web app. Dates are ISO strings. */
 
@@ -479,7 +485,13 @@ export interface TaskDefaultsDto {
  * reported as set or not.
  */
 export interface RuntimeSettingsDto {
-  ollama: { baseUrl: string; builtIn: string };
+  ollama: {
+    mode: OllamaMode;
+    baseUrl: string;
+    builtIn: string;
+    dockerUrl: string;
+    localUrl: string;
+  };
   taskDefaults: TaskDefaultsDto;
   taskDefaultsBuiltIn: TaskDefaultsDto;
   slack: {

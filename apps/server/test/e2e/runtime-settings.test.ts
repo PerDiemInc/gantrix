@@ -111,8 +111,11 @@ describe('settings chosen in the dashboard', () => {
   it('start at the built-in values, with no secrets', async () => {
     const r = (await get()).json();
     expect(r.ollama).toEqual({
-      baseUrl: 'http://127.0.0.1:11434',
-      builtIn: 'http://127.0.0.1:11434',
+      mode: 'docker',
+      baseUrl: 'http://127.0.0.1:11436',
+      builtIn: 'http://127.0.0.1:11436',
+      dockerUrl: 'http://127.0.0.1:11436',
+      localUrl: 'http://127.0.0.1:11434',
     });
     expect(r.taskDefaults).toEqual({
       maxMinutes: 60,
@@ -201,8 +204,33 @@ describe('settings chosen in the dashboard', () => {
       }
       const ok = await put('ollama', { baseUrl: ' http://10.0.0.5:11434/// ' });
       expect(ok.statusCode).toBe(200);
-      expect(ok.json().ollama.baseUrl).toBe('http://10.0.0.5:11434');
+      expect(ok.json().ollama).toMatchObject({
+        mode: 'custom',
+        baseUrl: 'http://10.0.0.5:11434',
+      });
+      expect(e.config.OLLAMA_MODE).toBe('custom');
       expect(e.config.OLLAMA_BASE_URL).toBe('http://10.0.0.5:11434');
+
+      // Switching between docker and local modes fills in each mode's default address.
+      const local = await put('ollama', { mode: 'local' });
+      expect(local.statusCode).toBe(200);
+      expect(local.json().ollama).toMatchObject({
+        mode: 'local',
+        baseUrl: 'http://127.0.0.1:11434',
+      });
+      expect(e.config.OLLAMA_MODE).toBe('local');
+      expect(e.config.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11434');
+
+      const docker = await put('ollama', { mode: 'docker' });
+      expect(docker.statusCode).toBe(200);
+      expect(docker.json().ollama).toMatchObject({
+        mode: 'docker',
+        baseUrl: 'http://127.0.0.1:11436',
+      });
+      expect(e.config.OLLAMA_MODE).toBe('docker');
+      expect(e.config.OLLAMA_BASE_URL).toBe('http://127.0.0.1:11436');
+
+      expect((await put('ollama', { mode: 'custom' })).statusCode).toBe(400);
     });
 
     it('is where the planner, agents and judge really send their requests', async () => {

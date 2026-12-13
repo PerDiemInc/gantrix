@@ -1,15 +1,19 @@
 import { spawn as nodeSpawn } from 'node:child_process';
+import type { OllamaMode } from '@gantrix/shared';
 import { cliEnv } from './cli-env.ts';
 
 /** Where `ollama` may live when the API was started without it on its PATH (Homebrew, the installer). */
 const BINARIES = ['ollama', '/opt/homebrew/bin/ollama', '/usr/local/bin/ollama'];
+/** Where `docker` may live when the API was started without it on its PATH (Docker Desktop, OrbStack, Homebrew). */
+const DOCKER_BINARIES = ['docker', '/usr/local/bin/docker', '/opt/homebrew/bin/docker'];
+const REPO_ROOT = new URL('../../../../', import.meta.url).pathname;
 const WAIT_MS = 20_000;
 const POLL_MS = 500;
 const PROBE_MS = 2_000;
 
 export type EnsureOllama = (
   baseUrl: string,
-  options?: { headers?: Record<string, string> },
+  options?: { headers?: Record<string, string>; mode?: OllamaMode },
 ) => Promise<OllamaStatus>;
 
 export type OllamaStatus =
@@ -26,7 +30,7 @@ export type OllamaStatus =
 export type Spawn = (
   command: string,
   args: string[],
-  options: { detached: boolean; stdio: 'ignore'; env: NodeJS.ProcessEnv },
+  options: { detached: boolean; stdio: 'ignore'; env: NodeJS.ProcessEnv; cwd?: string },
 ) => {
   once(event: 'spawn' | 'error' | 'exit', listener: (arg?: unknown) => void): unknown;
   unref(): void;
@@ -39,9 +43,11 @@ export interface RuntimeDeps {
   now?: () => number;
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
+  cwd?: string;
   waitMs?: number;
   pollMs?: number;
   binaries?: readonly string[];
+  dockerBinaries?: readonly string[];
 }
 
 /** Loopback addresses: an Ollama that Gantrix could start is one on this machine. */
@@ -92,17 +98,36 @@ export function ollamaEnv(baseUrl: string, env: NodeJS.ProcessEnv): NodeJS.Proce
   };
 }
 
+/** Environment for `docker compose` when starting the isolated Ollama container. */
+export function dockerOllamaEnv(baseUrl: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const own = Object.fromEntries(
+    Object.entries(env).filter(([k]) => k.startsWith('DOCKER_') || k.startsWith('GANTRIX_OLLAMA_')),
+  );
+  const url = new URL(baseUrl);
+  return {
+    ...cliEnv(env),
+    ...own,
+    ...(url.port ? { GANTRIX_OLLAMA_DOCKER_PORT: url.port } : {}),
+  };
+}
+
 /** Runs one command detached, so it keeps going after the API stops. Resolves how that went. */
 function launch(
   spawn: Spawn,
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv,
+  cwd?: string,
 ): Promise<{ started: true; exited: Promise<void> } | { started: false; missing: boolean }> {
   return new Promise((resolve) => {
     let child: ReturnType<Spawn>;
     try {
-      child = spawn(command, args, { detached: true, stdio: 'ignore', env });
+      child = spawn(command, args, {
+        detached: true,
+        stdio: 'ignore',
+        env,
+        ...(cwd ? { cwd } : {}),
+      });
     } catch {
       return resolve({ started: false, missing: true });
     }
@@ -126,36 +151,94 @@ function launch(
 const starting = new Map<string, Promise<OllamaStatus>>();
 
 /**
- * Makes sure an Ollama is answering at `baseUrl`, starting one if there isn't and the address is
- * this machine's. It never starts anything for a remote address, and starts only `ollama serve`
- * (or, on a Mac with the app, opens it). Concurrent callers share one start.
+ * Makes sure an Ollama is answering at `baseUrl`, starting one if there isn't and the mode allows
+ * it:
+ * - `docker`: starts the Docker Compose `ollama` container (never spawns host `ollama serve`)
+ * - `local` (default when omitted): starts native `ollama serve` (or opens the Ollama app on macOS)
+ * - `custom`: never starts anything
+ * Concurrent callers share one start.
  */
 export function ensureOllama(
   baseUrl: string,
-  options: { headers?: Record<string, string> } = {},
+  options: { headers?: Record<string, string>; mode?: OllamaMode } = {},
   deps: RuntimeDeps = {},
 ): Promise<OllamaStatus> {
   const f = deps.fetch ?? fetch;
+  const mode = options.mode ?? 'local';
   const run = async (): Promise<OllamaStatus> => {
     const up = await probeOllama(baseUrl, options.headers, f);
     if (up) return { ok: true, started: false, models: up };
-    if (!isLocalOllama(baseUrl)) {
+    if (mode === 'custom' || !isLocalOllama(baseUrl)) {
+      const host = (() => {
+        try {
+          return new URL(baseUrl).host;
+        } catch {
+          return baseUrl;
+        }
+      })();
       return {
         ok: false,
         reason: 'remote',
-        message: `The Ollama server at ${new URL(baseUrl).host} isn't reachable, and it isn't on this machine, so Gantrix can't start it.`,
+        message: `The Ollama server at ${host} isn't reachable, and it isn't on this machine, so Gantrix can't start it.`,
       };
     }
+    if (mode === 'docker') return startDocker(baseUrl, options.headers ?? {}, deps, f);
     return start(baseUrl, options.headers ?? {}, deps, f);
   };
   // A second request while one is starting Ollama waits for that start instead of starting another.
-  const key = baseUrl.replace(/\/+$/, '');
+  const key = `${mode}:${baseUrl.replace(/\/+$/, '')}`;
   let pending = starting.get(key);
   if (!pending) {
     pending = run().finally(() => starting.delete(key));
     starting.set(key, pending);
   }
   return pending;
+}
+
+async function startDocker(
+  baseUrl: string,
+  headers: Record<string, string>,
+  deps: RuntimeDeps,
+  f: typeof fetch,
+): Promise<OllamaStatus> {
+  const spawn = deps.spawn ?? (nodeSpawn as unknown as Spawn);
+  const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = deps.now ?? Date.now;
+  const env = dockerOllamaEnv(baseUrl, deps.env ?? process.env);
+  const cwd = deps.cwd ?? REPO_ROOT;
+
+  let launched: Awaited<ReturnType<typeof launch>> = { started: false, missing: true };
+  for (const bin of deps.dockerBinaries ?? DOCKER_BINARIES) {
+    launched = await launch(
+      spawn,
+      bin,
+      ['compose', '--profile', 'ollama-docker', 'up', '-d', 'ollama'],
+      env,
+      cwd,
+    );
+    if (launched.started || !launched.missing) break;
+  }
+  if (!launched.started) {
+    return {
+      ok: false,
+      reason: 'not-installed',
+      message:
+        "Docker isn't installed or isn't on PATH. Start Docker Desktop / OrbStack, or switch Ollama mode to Local (native) in Settings.",
+    };
+  }
+
+  const waitMs = deps.waitMs ?? WAIT_MS;
+  const began = now();
+  while (now() - began < waitMs) {
+    await sleep(deps.pollMs ?? POLL_MS);
+    const models = await probeOllama(baseUrl, headers, f);
+    if (models) return { ok: true, started: true, models };
+  }
+  return {
+    ok: false,
+    reason: 'no-answer',
+    message: `I tried to start the Docker Ollama container, but it didn't answer at ${baseUrl} within ${Math.round(waitMs / 1000)} seconds. Make sure Docker is running, or run \`npm run ollama:up\` in a terminal to see why.`,
+  };
 }
 
 async function start(

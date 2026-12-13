@@ -83,6 +83,37 @@ export interface HttpRequestConfig {
 /** The model used until one is chosen on the Agents page: a small, capable local model. */
 export const DEFAULT_MODEL = 'qwen3:8b';
 
+/**
+ * How Gantrix runs Ollama models:
+ * - `docker`: isolated inside a Docker container (default; never starts host Ollama)
+ * - `local`: natively on this machine (e.g. Apple Silicon Metal GPU on macOS)
+ * - `custom`: a user-specified local or remote Ollama URL (never auto-started)
+ */
+export const OLLAMA_MODES = ['docker', 'local', 'custom'] as const;
+export type OllamaMode = (typeof OLLAMA_MODES)[number];
+
+export const DEFAULT_OLLAMA_MODE: OllamaMode = 'docker';
+export const OLLAMA_DOCKER_URL = 'http://127.0.0.1:11436';
+export const OLLAMA_LOCAL_URL = 'http://127.0.0.1:11434';
+
+/** The default Ollama URL for a runtime mode. */
+export function defaultUrlForOllamaMode(mode: OllamaMode): string {
+  return mode === 'local' ? OLLAMA_LOCAL_URL : OLLAMA_DOCKER_URL;
+}
+
+/** Infer an Ollama runtime mode from a saved URL when no mode was stored explicitly. */
+export function inferOllamaMode(baseUrl: string): OllamaMode {
+  const m = /^https?:\/\/(?:\[([^\]]+)\]|([^/:?#]+))(?::(\d+))?(?:[/?#]|$)/i.exec(baseUrl.trim());
+  if (!m) return 'custom';
+  const host = (m[1] ?? m[2] ?? '').toLowerCase();
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  if (!isLoopback) return 'custom';
+  const port = m[3] ?? (baseUrl.trim().toLowerCase().startsWith('https:') ? '443' : '80');
+  if (port === '11436') return 'docker';
+  if (port === '11434') return 'local';
+  return 'custom';
+}
+
 export const DEFAULT_HTTP_REQUEST: HttpRequestConfig = {
   method: 'POST',
   contentType: 'application/json',

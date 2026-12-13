@@ -11,9 +11,13 @@
   ],
   "scripts": {
     "start": "node scripts/start.ts",
+    "start:docker": "node scripts/start.ts --ollama=docker",
+    "start:local": "node scripts/start.ts --ollama=local",
     "setup": "node scripts/setup.ts",
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
+    "ollama:up": "docker compose --profile ollama-docker up -d --wait ollama",
+    "ollama:down": "docker compose --profile ollama-docker stop ollama",
     "db:migrate": "npm run db:migrate -w @gantrix/server",
     "db:rebaseline": "node scripts/rebaseline-migrations.ts",
     "dev:api": "npm run dev:api -w @gantrix/server",

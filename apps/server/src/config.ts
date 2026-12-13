@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { DEFAULT_OLLAMA_MODE, OLLAMA_DOCKER_URL, type OllamaMode } from '@gantrix/shared';
 import { z } from 'zod';
 
 // The default goes through the transform too: in Zod 4, .default() on a transformed schema
@@ -31,6 +32,8 @@ const ConfigSchema = z.object({
  * setting is saved and the worker every few seconds, so a change needs no restart.
  */
 export interface RuntimeSettings {
+  /** How Ollama is run: in Docker (isolated, default), locally on the host, or custom. */
+  OLLAMA_MODE: OllamaMode;
   /** The local Ollama. */
   OLLAMA_BASE_URL: string;
   /** Model calls at once per worker. */
@@ -55,7 +58,8 @@ export interface RuntimeSettings {
 }
 
 export const RUNTIME_DEFAULTS: Readonly<RuntimeSettings> = {
-  OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+  OLLAMA_MODE: DEFAULT_OLLAMA_MODE,
+  OLLAMA_BASE_URL: OLLAMA_DOCKER_URL,
   GANTRIX_LLM_CONCURRENCY: 2,
   GANTRIX_MAX_STEP_ATTEMPTS: 3,
   GANTRIX_MAX_REPLANS: 5,

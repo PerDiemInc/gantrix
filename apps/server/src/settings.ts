@@ -1,4 +1,10 @@
-import type { DefaultModelSettingDto } from '@gantrix/shared';
+import {
+  type DefaultModelSettingDto,
+  defaultUrlForOllamaMode,
+  inferOllamaMode,
+  OLLAMA_MODES,
+  type OllamaMode,
+} from '@gantrix/shared';
 import { eq } from 'drizzle-orm';
 import { type Config, RUNTIME_DEFAULTS, type RuntimeSettings } from './config.ts';
 import type { Db } from './db/client.ts';
@@ -37,8 +43,9 @@ export async function saveDefaultModel(db: Db, value: DefaultModelSettingDto): P
 
 // ---- Settings page: the Ollama address, task defaults, and Slack for projects
 
-/** Where the local Ollama is. */
+/** Where the local Ollama is, and how Gantrix runs it. */
 export interface OllamaSettings {
+  mode: OllamaMode;
   baseUrl: string;
 }
 
@@ -75,6 +82,10 @@ export type SettingsGroup = 'ollama' | 'task_defaults' | 'slack';
 const GROUPS: readonly SettingsGroup[] = ['ollama', 'task_defaults', 'slack'];
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const ollamaMode = (v: unknown): OllamaMode | null =>
+  typeof v === 'string' && (OLLAMA_MODES as readonly string[]).includes(v)
+    ? (v as OllamaMode)
+    : null;
 const int = (v: unknown, fallback: number, min: number, max: number): number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : fallback;
 const flag = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
@@ -87,8 +98,12 @@ export function settingsFromRows(
   const o = rows.get('ollama') ?? {};
   const t = rows.get('task_defaults') ?? {};
   const s = rows.get('slack') ?? {};
+  const savedUrl = str(o.baseUrl);
+  const savedMode = ollamaMode(o.mode);
+  const mode: OllamaMode = savedMode ?? (savedUrl ? inferOllamaMode(savedUrl) : d.OLLAMA_MODE);
+  const baseUrl = savedUrl ?? (savedMode ? defaultUrlForOllamaMode(savedMode) : d.OLLAMA_BASE_URL);
   return {
-    ollama: { baseUrl: str(o.baseUrl) ?? d.OLLAMA_BASE_URL },
+    ollama: { mode, baseUrl },
     taskDefaults: {
       maxMinutes: int(t.maxMinutes, d.GANTRIX_MAX_MINUTES, 1, 24 * 60),
       maxTokens: int(t.maxTokens, d.GANTRIX_MAX_TOKENS, 1_000, 10_000_000),
@@ -134,6 +149,7 @@ export async function clearSettingsGroup(db: Db, group: SettingsGroup): Promise<
 /** The settings as the config object holds them. */
 export function toRuntime(s: StoredSettings): RuntimeSettings {
   return {
+    OLLAMA_MODE: s.ollama.mode,
     OLLAMA_BASE_URL: s.ollama.baseUrl.replace(/\/+$/, ''),
     GANTRIX_LLM_CONCURRENCY: s.taskDefaults.llmConcurrency,
     GANTRIX_MAX_STEP_ATTEMPTS: s.taskDefaults.maxStepAttempts,
@@ -167,7 +183,8 @@ export async function applyStoredSettings(db: Db, config: Config): Promise<Setti
   const next = toRuntime(await loadSettings(db));
   const slackKeys = ['SLACK_BOT_TOKEN', 'SLACK_APP_TOKEN', 'SLACK_CHANNEL_ID'] as const;
   const change: SettingsChange = {
-    ollama: config.OLLAMA_BASE_URL !== next.OLLAMA_BASE_URL,
+    ollama:
+      config.OLLAMA_BASE_URL !== next.OLLAMA_BASE_URL || config.OLLAMA_MODE !== next.OLLAMA_MODE,
     concurrency: config.GANTRIX_LLM_CONCURRENCY !== next.GANTRIX_LLM_CONCURRENCY,
     slack: slackKeys.some((k) => config[k] !== next[k]),
   };

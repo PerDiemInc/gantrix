@@ -2,6 +2,7 @@ import {
   checkSlackToken,
   type OllamaCheckDto,
   type OllamaDetectDto,
+  type OllamaMode,
   parseSlackUserIds,
   type RuntimeSettingsDto,
   type SlackSettingsTestDto,
@@ -31,7 +32,34 @@ function Saved({ show }: { show: boolean }) {
   ) : null;
 }
 
-/** Where Gantrix looks for Ollama. */
+const OLLAMA_MODE_META: Record<
+  OllamaMode,
+  { label: string; description: string; checkHelp: string; pullHint: string }
+> = {
+  docker: {
+    label: 'Docker (Isolated)',
+    description:
+      'Runs Ollama inside a Docker container (default). Isolated from your host — Gantrix never launches native Ollama in this mode.',
+    checkHelp:
+      "If the Docker container isn't running, Check starts it via Docker Compose (never native host Ollama).",
+    pullHint: 'docker compose --profile ollama-docker exec ollama ollama pull qwen3:8b',
+  },
+  local: {
+    label: 'Local (Native / GPU)',
+    description:
+      'Runs Ollama directly on this machine for native GPU acceleration (Apple Silicon Metal on macOS).',
+    checkHelp: "If Ollama isn't running on this machine, Check starts it natively.",
+    pullHint: 'ollama pull qwen3:8b',
+  },
+  custom: {
+    label: 'Custom URL',
+    description: 'Connect to an Ollama server at a custom local or remote address.',
+    checkHelp: 'Gantrix checks whether this address answers, without starting anything locally.',
+    pullHint: 'ollama pull qwen3:8b',
+  },
+};
+
+/** Where Gantrix looks for Ollama, and whether it runs in Docker or natively on the host. */
 function OllamaCard({
   saved,
   onSaved,
@@ -39,6 +67,7 @@ function OllamaCard({
   saved: RuntimeSettingsDto['ollama'];
   onSaved: (s: RuntimeSettingsDto) => void;
 }) {
+  const [mode, setMode] = useState<OllamaMode>(saved.mode);
   const [url, setUrl] = useState(saved.baseUrl);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -47,7 +76,19 @@ function OllamaCard({
   const [check, setCheck] = useState<OllamaCheckDto | null>(null);
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<OllamaDetectDto | null>(null);
-  const dirty = url.trim().replace(/\/+$/, '') !== saved.baseUrl;
+  const normalizedUrl = url.trim().replace(/\/+$/, '');
+  const dirty = mode !== saved.mode || normalizedUrl !== saved.baseUrl;
+  const meta = OLLAMA_MODE_META[mode];
+
+  const selectMode = (next: OllamaMode) => {
+    setMode(next);
+    if (next === 'docker') setUrl(saved.dockerUrl);
+    else if (next === 'local') setUrl(saved.localUrl);
+    setOk(false);
+    setCheck(null);
+    setFound(null);
+    setError('');
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -55,7 +96,12 @@ function OllamaCard({
     setError('');
     setOk(false);
     try {
-      onSaved(await api.put<RuntimeSettingsDto>('/api/settings/ollama', { baseUrl: url }));
+      onSaved(
+        await api.put<RuntimeSettingsDto>('/api/settings/ollama', {
+          mode,
+          baseUrl: url.trim(),
+        }),
+      );
       setOk(true);
     } catch (err) {
       setError((err as Error).message);
@@ -68,7 +114,7 @@ function OllamaCard({
     setCheck(null);
     setFound(null);
     try {
-      const r = await api.post<OllamaDetectDto>('/api/settings/ollama/detect');
+      const r = await api.post<OllamaDetectDto>('/api/settings/ollama/detect', { mode });
       setFound(r);
       if (r.baseUrl) {
         setUrl(r.baseUrl);
@@ -85,7 +131,10 @@ function OllamaCard({
     setCheck(null);
     try {
       setCheck(
-        await api.post<OllamaCheckDto>('/api/settings/ollama/check', { baseUrl: url.trim() }),
+        await api.post<OllamaCheckDto>('/api/settings/ollama/check', {
+          mode,
+          baseUrl: url.trim(),
+        }),
       );
     } catch (err) {
       setError((err as Error).message);
@@ -97,22 +146,39 @@ function OllamaCard({
     <form className="card" onSubmit={(e) => void save(e)}>
       <h2>Ollama</h2>
       <p className="muted small">
-        Where Gantrix looks for Ollama, the program that runs the local models. The default is on
-        this machine.
+        Choose how Gantrix runs local open-source models: isolated in Docker by default, or natively
+        on this machine for local GPU acceleration.
       </p>
-      <Field
-        label="Address"
-        help="If Ollama isn't running and the address is on this machine, Check starts it."
-      >
+      <Field label="Runtime mode" help={meta.description}>
+        <div className="segmented">
+          {(['docker', 'local', 'custom'] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              className={mode === m ? 'active' : undefined}
+              onClick={() => selectMode(m)}
+            >
+              {OLLAMA_MODE_META[m].label}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Address" help={meta.checkHelp}>
         <input
           className="mono"
           value={url}
           onChange={(e) => {
-            setUrl(e.target.value);
+            const nextUrl = e.target.value;
+            setUrl(nextUrl);
+            const trimmed = nextUrl.trim().replace(/\/+$/, '');
+            if (mode !== 'custom' && trimmed !== saved.dockerUrl && trimmed !== saved.localUrl) {
+              setMode('custom');
+            }
             setOk(false);
             setCheck(null);
           }}
-          placeholder={saved.builtIn}
+          placeholder={mode === 'local' ? saved.localUrl : saved.dockerUrl}
           spellCheck={false}
           aria-label="Ollama address"
         />
@@ -121,15 +187,17 @@ function OllamaCard({
         <button type="submit" className="primary" disabled={!dirty || busy || !url.trim()}>
           {busy ? 'Saving…' : 'Save'}
         </button>
-        <button type="button" onClick={() => void find()} disabled={finding}>
-          {finding ? 'Looking…' : 'Find Ollama'}
-        </button>
+        {mode !== 'custom' && (
+          <button type="button" onClick={() => void find()} disabled={finding}>
+            {finding ? 'Looking…' : mode === 'docker' ? 'Find Docker Ollama' : 'Find Local Ollama'}
+          </button>
+        )}
         <button type="button" onClick={() => void run()} disabled={checking || !url.trim()}>
           {checking ? 'Checking…' : 'Check'}
         </button>
-        {url.trim() !== saved.builtIn && (
-          <button type="button" className="ghost" onClick={() => setUrl(saved.builtIn)}>
-            Use the built-in address
+        {(mode !== 'docker' || normalizedUrl !== saved.builtIn) && (
+          <button type="button" className="ghost" onClick={() => selectMode('docker')}>
+            Reset to Docker default
           </button>
         )}
         <Saved show={ok && !dirty} />
@@ -142,7 +210,10 @@ function OllamaCard({
           {found.baseUrl ? (
             <>
               <Icon name="check" size={14} />{' '}
-              {found.started && "Ollama wasn't running, so Gantrix started it. "}
+              {found.started &&
+                (mode === 'docker'
+                  ? "Docker Ollama wasn't running, so Gantrix started the container. "
+                  : "Ollama wasn't running, so Gantrix started it. ")}
               Found Ollama at <code>{found.baseUrl}</code>
               {found.models.length
                 ? ` with ${found.models.length} model${found.models.length === 1 ? '' : 's'}`
@@ -151,8 +222,8 @@ function OllamaCard({
             </>
           ) : (
             <>
-              {found.message} Tried: {found.tried.join(', ')}. If it runs elsewhere, type its
-              address.
+              {found.message} Tried: {found.tried.join(', ')}. If it runs elsewhere, switch to
+              Custom URL and type its address.
             </>
           )}
         </p>
@@ -162,11 +233,14 @@ function OllamaCard({
           {check.ok ? (
             <>
               <Icon name="check" size={14} />{' '}
-              {check.started && "Ollama wasn't running, so Gantrix started it. "}
+              {check.started &&
+                (mode === 'docker'
+                  ? "Docker Ollama wasn't running, so Gantrix started the container. "
+                  : "Ollama wasn't running, so Gantrix started it. ")}
               Ollama answers
               {check.models.length
                 ? ` and has ${check.models.length} model${check.models.length === 1 ? '' : 's'}: ${check.models.slice(0, 6).join(', ')}${check.models.length > 6 ? ', …' : ''}.`
-                : ', but has no models yet. Download one with ollama pull.'}
+                : `, but has no models yet. Download one with: ${meta.pullHint}`}
             </>
           ) : (
             check.message
@@ -675,7 +749,11 @@ export function SettingsPage() {
       {!data && !error && <p className="muted">Loading…</p>}
       {data && (
         <>
-          <OllamaCard key={data.ollama.baseUrl} saved={data.ollama} onSaved={setData} />
+          <OllamaCard
+            key={`${data.ollama.mode}:${data.ollama.baseUrl}`}
+            saved={data.ollama}
+            onSaved={setData}
+          />
           <TaskDefaultsCard
             key={JSON.stringify(data.taskDefaults)}
             saved={data.taskDefaults}

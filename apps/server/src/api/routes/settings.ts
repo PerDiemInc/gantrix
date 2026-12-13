@@ -1,9 +1,15 @@
 import {
   DEFAULT_MODEL,
   type DefaultModelDto,
+  defaultUrlForOllamaMode,
+  inferOllamaMode,
   interpretSlackTest,
+  OLLAMA_DOCKER_URL,
+  OLLAMA_LOCAL_URL,
+  OLLAMA_MODES,
   type OllamaCheckDto,
   type OllamaDetectDto,
+  type OllamaMode,
   type RuntimeSettingsDto,
   type SlackSettingsTestDto,
   type TaskDefaultsDto,
@@ -57,8 +63,20 @@ const WebUrl = z
   }, 'an http:// or https:// address, without a password in it')
   .transform((v) => v.replace(/\/+$/, ''));
 
-const OllamaBody = z.object({ baseUrl: WebUrl });
-const OllamaCheckBody = z.object({ baseUrl: WebUrl.optional() });
+const OllamaModeSchema = z.enum(OLLAMA_MODES);
+const OllamaBody = z
+  .object({ mode: OllamaModeSchema.optional(), baseUrl: WebUrl.optional() })
+  .refine((v) => v.mode !== undefined || v.baseUrl !== undefined, {
+    message: 'Provide a mode or an Ollama address.',
+  })
+  .refine((v) => v.mode !== 'custom' || v.baseUrl !== undefined, {
+    message: 'Custom mode requires an Ollama address.',
+  });
+const OllamaCheckBody = z.object({
+  mode: OllamaModeSchema.optional(),
+  baseUrl: WebUrl.optional(),
+});
+const OllamaDetectBody = z.object({ mode: OllamaModeSchema.optional() }).optional();
 const TaskDefaultsBody = z.object({
   maxMinutes: z
     .number()
@@ -150,7 +168,13 @@ export function settingsRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   /** The settings as saved. Secrets are only reported as set or not. */
   const describe = (s: StoredSettings): RuntimeSettingsDto => ({
-    ollama: { baseUrl: s.ollama.baseUrl, builtIn: RUNTIME_DEFAULTS.OLLAMA_BASE_URL },
+    ollama: {
+      mode: s.ollama.mode,
+      baseUrl: s.ollama.baseUrl,
+      builtIn: RUNTIME_DEFAULTS.OLLAMA_BASE_URL,
+      dockerUrl: OLLAMA_DOCKER_URL,
+      localUrl: OLLAMA_LOCAL_URL,
+    },
     taskDefaults: s.taskDefaults,
     taskDefaultsBuiltIn: BUILT_IN_TASK_DEFAULTS,
     slack: {
@@ -173,25 +197,31 @@ export function settingsRoutes(app: FastifyInstance, deps: ApiDeps): void {
 
   app.get('/api/settings/runtime', currentSettings);
 
-  // Where the local Ollama is.
+  // Where Ollama is, and whether it runs in Docker (isolated), locally on this machine, or custom.
   app.put('/api/settings/ollama', async (request) => {
-    const { baseUrl } = parse(OllamaBody, request.body);
-    await saveSettingsGroup(db, 'ollama', { baseUrl });
+    const body = parse(OllamaBody, request.body);
+    const mode: OllamaMode = body.mode ?? inferOllamaMode(body.baseUrl ?? OLLAMA_DOCKER_URL);
+    const baseUrl =
+      body.baseUrl ?? (mode === 'custom' ? config.OLLAMA_BASE_URL : defaultUrlForOllamaMode(mode));
+    await saveSettingsGroup(db, 'ollama', { mode, baseUrl });
     return applied();
   });
 
-  // Is there an Ollama at this address? If it is on this machine and not running, start it.
+  // Is there an Ollama at this address? If not running, starts it using the selected mode.
   app.post('/api/settings/ollama/check', async (request): Promise<OllamaCheckDto> => {
-    const { baseUrl } = parse(OllamaCheckBody, request.body);
-    const status = await (deps.ensureOllama ?? ensureOllama)(baseUrl ?? config.OLLAMA_BASE_URL);
+    const { mode, baseUrl } = parse(OllamaCheckBody, request.body);
+    const resolvedMode = mode ?? (baseUrl ? inferOllamaMode(baseUrl) : config.OLLAMA_MODE);
+    const resolvedUrl = baseUrl ?? (mode ? defaultUrlForOllamaMode(mode) : config.OLLAMA_BASE_URL);
+    const status = await (deps.ensureOllama ?? ensureOllama)(resolvedUrl, { mode: resolvedMode });
     return status.ok
       ? { ok: true, started: status.started, models: status.models, message: null }
       : { ok: false, started: false, models: [], message: status.message };
   });
 
-  // Look for an Ollama: the saved address, OLLAMA_HOST, and the usual places. If none answers,
-  // start one on this machine.
-  app.post('/api/settings/ollama/detect', async (): Promise<OllamaDetectDto> => {
+  // Look for an Ollama matching the requested (or saved) mode. If none answers, start one in that mode.
+  app.post('/api/settings/ollama/detect', async (request): Promise<OllamaDetectDto> => {
+    const body = parse(OllamaDetectBody, request.body ?? {});
+    const mode = body?.mode ?? config.OLLAMA_MODE;
     const fromEnv = process.env.OLLAMA_HOST?.trim();
     const norm = (v: string) => {
       const withScheme = /^https?:\/\//.test(v) ? v : `http://${v}`;
@@ -199,14 +229,21 @@ export function settingsRoutes(app: FastifyInstance, deps: ApiDeps): void {
       if (!url.port) url.port = '11434';
       return url.origin;
     };
-    const raw = [
-      config.OLLAMA_BASE_URL,
-      ...(fromEnv ? [fromEnv] : []),
-      'http://127.0.0.1:11434',
-      'http://localhost:11434',
-      'http://[::1]:11434',
-      'http://host.docker.internal:11434',
-    ];
+    const raw =
+      mode === 'docker'
+        ? [
+            ...(config.OLLAMA_MODE === 'docker' ? [config.OLLAMA_BASE_URL] : []),
+            OLLAMA_DOCKER_URL,
+            'http://localhost:11436',
+          ]
+        : [
+            config.OLLAMA_BASE_URL,
+            ...(fromEnv ? [fromEnv] : []),
+            OLLAMA_LOCAL_URL,
+            'http://localhost:11434',
+            'http://[::1]:11434',
+            'http://host.docker.internal:11434',
+          ];
     const tried = [
       ...new Set(
         raw.flatMap((v) => {
@@ -229,10 +266,11 @@ export function settingsRoutes(app: FastifyInstance, deps: ApiDeps): void {
         message: null,
       };
     }
-    const status = await (deps.ensureOllama ?? ensureOllama)('http://127.0.0.1:11434');
+    const targetUrl = mode === 'custom' ? config.OLLAMA_BASE_URL : defaultUrlForOllamaMode(mode);
+    const status = await (deps.ensureOllama ?? ensureOllama)(targetUrl, { mode });
     return status.ok
       ? {
-          baseUrl: 'http://127.0.0.1:11434',
+          baseUrl: targetUrl,
           started: status.started,
           models: status.models,
           tried,

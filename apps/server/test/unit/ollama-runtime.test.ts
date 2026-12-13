@@ -245,6 +245,55 @@ describe('making sure Ollama is running', () => {
     await Promise.all([run('http://127.0.0.1:11601'), run('http://127.0.0.1:11602')]);
     expect(log).toHaveLength(3);
   });
+
+  it('starts the Docker Compose ollama container in docker mode and never spawns host ollama', async () => {
+    const { spawn, log } = fakeSpawn(() => 'exits');
+    const up = comesUp(2, 'qwen3:8b');
+    const r = await ensureOllama(
+      'http://127.0.0.1:11436',
+      { mode: 'docker' },
+      deps({ spawn, fetch: up.f, cwd: '/repo', platform: 'darwin' }),
+    );
+    expect(r).toEqual({ ok: true, started: true, models: ['qwen3:8b'] });
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({
+      command: 'docker',
+      args: ['compose', '--profile', 'ollama-docker', 'up', '-d', 'ollama'],
+      unrefed: true,
+    });
+    expect(log[0]?.options.cwd).toBe('/repo');
+    expect(log[0]?.options.env.GANTRIX_OLLAMA_DOCKER_PORT).toBe('11436');
+    for (const secret of ['DATABASE_URL', 'GANTRIX_TOKEN', 'SLACK_BOT_TOKEN']) {
+      expect(log[0]?.options.env, secret).not.toHaveProperty(secret);
+    }
+    expect(log.some((l) => l.command.includes('ollama') || l.command === 'open')).toBe(false);
+  });
+
+  it('reports docker missing in docker mode without ever falling back to host ollama', async () => {
+    const { spawn, log } = fakeSpawn(() => 'missing');
+    const r = await ensureOllama(
+      'http://127.0.0.1:11436',
+      { mode: 'docker' },
+      deps({ spawn, fetch: comesUp(undefined).f, platform: 'darwin' }),
+    );
+    expect(r).toMatchObject({
+      ok: false,
+      reason: 'not-installed',
+      message: expect.stringContaining('Docker'),
+    });
+    expect(log.every((l) => l.command.endsWith('docker'))).toBe(true);
+  });
+
+  it('never starts anything in custom mode even for a loopback address', async () => {
+    const { spawn, log } = fakeSpawn();
+    const r = await ensureOllama(
+      'http://127.0.0.1:11999',
+      { mode: 'custom' },
+      deps({ spawn, fetch: comesUp(undefined).f }),
+    );
+    expect(r).toMatchObject({ ok: false, reason: 'remote' });
+    expect(log).toHaveLength(0);
+  });
 });
 
 describe('starting a real program', () => {
