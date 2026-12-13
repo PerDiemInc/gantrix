@@ -35,6 +35,7 @@
     "slides:link": "npm link -w @gantrix/slides-mcp",
     "slides:auth": "node packages/slides-mcp/src/main.ts auth",
     "comfyui:setup": "bash scripts/setup-comfyui.sh",
+    "skills:forge": "node packages/skill-forge/src/cli.ts",
     "evaluate": "node --env-file-if-exists=.env apps/cli/src/evaluate.ts"
   },
   "devDependencies": {
