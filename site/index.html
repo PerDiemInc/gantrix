@@ -372,8 +372,8 @@ npm run gantrix -- agents add artist -d "Creates images and short video clips" -
     </section>
 
     <section>
-      <h2>Jobs and chat in Slack</h2>
-      <p>A <b>job</b> is a saved list of steps: this agent does this, then that agent does that. Run it on demand or on a cron schedule such as every weekday at 09:00. Each run shows up as a project you can follow and steer. Press <b>+ New Job</b> on the Projects page, or use <code>gantrix jobs</code>.</p>
+      <h2>Schedules with a 3-day failure guard &amp; Slack chat</h2>
+      <p>A <b>schedule (job)</b> is a saved list of steps run on demand or on a cron pattern such as weekdays at 09:00. Each run appears as a project you can follow, steer, or bulk stop and delete. If a scheduled job fails <b>3 days in a row</b>, Gantrix pauses Day 4 automatically and shows a <b>Confirmation Screen</b> with each failing day's error so you can resume, edit, or pause safely.</p>
       <p>Give an agent a Slack connection (bot token, app-level token and the people allowed to talk to it) and you can DM it or mention it in a channel: <code>@Gantrix writer: summarize what we shipped</code>.</p>
     </section>
 
@@ -399,14 +399,14 @@ npm run gantrix -- agents add artist -d "Creates images and short video clips" -
 
     <section class="block" id="models">
       <p class="eyebrow">Models</p>
-      <h2>Local by default. Mix Gemini, ChatGPT, and Claude anytime.</h2>
-      <p class="intro">Agents run on Ollama out of the box. Use the Models hub to connect Google Gemini, OpenAI, Anthropic, or anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. Each agent can run on a different local or cloud model.</p>
+      <h2>One model picker per agent — local open-source &amp; cloud</h2>
+      <p class="intro">Run each teammate on a different AI model. Click any agent's model pill on Team, Home, or inside a Meeting to open the 3-column Model Picker: vertical provider rail (Favorites with <code>⌘1</code>–<code>⌘9</code>, Local &amp; Open Source Ollama/LM Studio, OpenAI, Claude, Gemini), instant search, and a Thinking Level selector (Low, Medium, High, Extra).</p>
       <ul class="safety">
-        <li><b>First-class Gemini, OpenAI, Anthropic &amp; Ollama.</b> Quick-add provider cards in the dashboard with searchable model pickers and live connection testing.</li>
-        <li><b>Any HTTP server.</b> Set the URL, method, headers, Content-Type, the body with your prompt in it, and where the reply is. Test it before an agent uses it.</li>
+        <li><b>Local open-source first (Docker or Native GPU).</b> Run Ollama isolated in Docker (<code>npm run start:docker</code>) or natively on Apple Silicon Metal (<code>npm run start:local</code>), clearly badged <code>Local · OSS</code>.</li>
+        <li><b>First-class Gemini, OpenAI, Anthropic &amp; LM Studio.</b> Quick-add provider cards in the Models hub with progressive-disclosure setup and live connection testing.</li>
         <li><b>Keys stay in your environment.</b> Write <code>env:GEMINI_API_KEY</code> or <code>env:OPENAI_API_KEY</code> and the worker reads it when a step runs. The API never returns header values.</li>
         <li><b>Offload to Claude or ChatGPT.</b> One switch runs a project's agents on Claude Code or the Codex CLI on your machine, with your own login. <code>gantrix run --offload chatgpt</code> does the same.</li>
-        <li><b>Local vs Cloud, always visible.</b> Every running agent and connection is clearly badged Local or Cloud across the Launchpad, sidebar, meetings, and project header.</li>
+        <li><b>Local vs Cloud, always visible.</b> Every running agent, meeting participant, and connection is badged Local or Cloud across Home, the sidebar, meetings, and project headers.</li>
       </ul>
       <div class="code" style="margin-top:22px"><button class="copy" type="button">Copy</button><pre>npm run gantrix -- connections add gemini --provider gemini --api-key-env GEMINI_API_KEY
 npm run gantrix -- connections add claude --provider anthropic --api-key-env ANTHROPIC_API_KEY

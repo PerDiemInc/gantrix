@@ -158,9 +158,10 @@ npm run gantrix -- files last               # list them
 npm run gantrix -- files last compare.md    # print one
 ```
 
-Or watch it on the dashboard. The dashboard is a 3-pane workspace with a collapsible navigation rail (`⌘B`), global command palette (`⌘K`), Dark/Light/System themes, and a right-hand **Inspector** (`⌘J`) with a file tree, syntax-highlighted code viewer, line diffs, and live site preview. In the dashboard a run is a **project** (thread), and its steps are the **tasks** its agents work on:
-- **Launchpad** gives you one-click access to all three modes (**Planned Project & Meeting**, **Ad-hoc Team Chat**, and **Scheduled / Cron**), a live **Running now** strip showing every active agent and whether it runs **Local** or **Cloud**, a prompt-first launcher with quick presets and Ask/Auto toggle, and your recent threads.
-- **A project's page** shows a sticky telemetry bar (progress, tokens, live duration, and pause/options menu), live **Local / Cloud** running-agent badges, approvals, the Gantt timeline / task board, inline tool-call cards, and the right-hand Inspector for files, diffs, team roster, and embedded live preview.
+Or watch it on the dashboard. The dashboard is a calm, Apple-inspired 3-pane workspace with a collapsible navigation rail (`⌘B`), global command palette (`⌘K`), Dark/Light/System themes, and a right-hand **Inspector** (`⌘J`) with a file tree, syntax-highlighted code viewer, line diffs, and live site preview. In the dashboard a run is a **project** (thread), and its steps are the **tasks** its agents work on:
+- **Home** gives you a single focused composer (*"What should your team work on?"*) with a compact `Projects · Team Chat · Schedules` mode pill, an expandable **Options** drawer (squad presets, per-agent models, Claude/ChatGPT offload, Auto/Ask mode), a live **Running now** strip with **Local / Cloud** badges, and **multi-select bulk Stop & Delete** on your recent projects.
+- **A project's page** shows a translucent sticky telemetry bar (progress, tokens, live duration, Pause, and overflow options menu), live **Local / Cloud** running-agent badges, approvals, the Gantt timeline / task board, inline tool-call cards, and the right-hand Inspector for files, diffs, team roster, and embedded live preview.
+- **Team** displays your AI roster as a clean 2-column directory where clicking any agent's **Local / Cloud model pill** opens the **T3Code-style 3-column Model Picker** (Favorites with `⌘1`–`⌘9` shortcuts, Local & Open Source Ollama/LM Studio models, OpenAI, Claude, Gemini, plus a **Thinking Level** selector: `Low / Medium / High / Extra`).
 
 **Setting up a project.** The New project form has five parts:
 
@@ -233,7 +234,7 @@ Open **Meetings** in the dashboard to run persistent multi-agent rooms in two mo
 - **Ad-hoc Team Chat:** Spin up a spontaneous discussion room with any combination of agents. Set **1R / 2R / 3R** rounds so agents reply to and critique each other automatically, or `@mention` a specific teammate.
 - **Planned Project Meeting:** Link a room directly to any active project so every participating agent sees the project's live goal, task progress, and context — then click **Send to Project** to turn meeting decisions into live project instructions.
 
-Each agent brings its own skill instructions and can run on a different local or cloud model (Ollama, Gemini, ChatGPT, Claude) — hot-swap any agent's model right from the composer chips without changing its saved defaults. While a meeting is running, a live **Meeting in progress** banner shows who is thinking or responding, whether they run **Local** or **Cloud**, the current round, elapsed time, and who is up next, with a one-click Stop button. Meeting rooms are discussion-only (no tool execution) and persist in your browser; cloud models receive the conversation transcript and the selected agent's skill instructions.
+Each agent brings its own skill instructions and can run on a different local open-source or cloud model (Ollama, Gemini, ChatGPT, Claude) — click any `@agent` pill to open the **3-column Model Picker** (with provider rail, `Local · OSS` badges, favorite shortcuts, and Thinking Level) or click **`×`** on any pill to remove an agent from the call in one click. While a meeting is running, a live **Meeting in progress** banner shows who is thinking or responding, whether they run **Local** or **Cloud**, the current round, elapsed time, and who is up next, with a one-click Stop button. Meeting rooms are discussion-only (no tool execution) and persist in your browser; cloud models receive the conversation transcript and the selected agent's skill instructions.
 
 ### Troubleshooting
 
@@ -611,6 +612,12 @@ Every run is an ordinary project, so you can follow it, steer it and approve too
 jobs show their last run and next scheduled run. **Pause** stops the schedule and **Play** turns
 it back on. A job doesn't overlap itself: if the last run is still going when the schedule
 fires, that run is skipped. The worker (`npm run dev:worker`) must be running for schedules.
+
+**3-day consecutive failure guard:** If a daily or scheduled job fails **3 calendar days in a row**,
+Gantrix automatically pauses Day 4 instead of looping blindly and shows a **Confirmation Screen**
+(with a sidebar badge on **Schedules** and an alert banner on **Home**). Review each failing day
+and its error, then choose **Resume & Run Now**, **Resume Schedule**, or **Pause Job**
+(`POST /api/jobs/:id/confirm`).
 
 Example: a *Daily pull request scan* with steps `Fetch open PRs` (agent with the GitHub skill)
 → `Summarize discussions` → `Post to Slack`, scheduled `0 9 * * *`. The API is
@@ -1058,7 +1065,7 @@ nothing to restart. The **Settings** page has:
 
 | Setting | Built-in | Meaning |
 |---|---|---|
-| **Ollama** address | `http://127.0.0.1:11434` | Where Gantrix looks for Ollama. **Find Ollama** tries the usual addresses (and `OLLAMA_HOST`) and fills it in; **Check** tests it. Both start Ollama if it is on this machine and not running |
+| **Ollama** runtime & address | Docker (`http://127.0.0.1:11436`) or Local (`http://127.0.0.1:11434`) | Choose **Docker (Isolated)** (`npm run start:docker`), **Local (Native / GPU)** (`npm run start:local`), or **Custom URL**. **Find Ollama** and **Check** verify connectivity and start the configured runtime |
 | **Task defaults** | 60 min, 200,000 tokens, 5 replans, 3 attempts, 2 model calls at once | What a new project starts with. Also: whether new projects **ask before risky tools** (off by default), and **a separate folder for each task** (off) |
 | **Slack for projects** | off | Bot token, app-level token, channel, who may steer, and the dashboard address used in Slack links. Tokens are never shown again |
 
@@ -1115,7 +1122,8 @@ first, and changes nothing without `--yes`; no data is touched). Otherwise recre
 
 Layout: `apps/server` (API, engine, worker), `apps/cli`, `apps/web` (dashboard),
 `packages/shared` (types used by all three), `packages/media-mcp` (image and video server),
-`examples/skills`, `scripts` (setup), `site` (the website).
+`packages/outreach-mcp`, `packages/slides-mcp`, `packages/skill-forge` (multi-model skill drafting
+and review CLI), `examples/skills`, `scripts` (setup), `site` (the website).
 
 ## License
 
