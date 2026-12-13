@@ -1,6 +1,7 @@
 import {
   type AgentDto,
   isTerminal,
+  type JobDto,
   type LiveAgentDto,
   type LiveDto,
   projectTitle,
@@ -9,7 +10,7 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, subscribe } from '../api.ts';
 import { ago } from '../format.ts';
-import { go, type Route } from '../hooks.ts';
+import { go, type Route, useLive } from '../hooks.ts';
 import { useTheme } from '../theme.ts';
 import { buildCommands } from '../utils/commands.ts';
 import { CommandPalette } from './CommandPalette.tsx';
@@ -163,11 +164,22 @@ export function WorkspaceShell({
   const isFullBleed = route.page === 'project' || route.page === 'meetings';
   const themeIcon: IconName = mode === 'dark' ? 'moon' : mode === 'light' ? 'sun' : 'monitor';
 
+  const { data: liveJobs } = useLive(() => api.get<JobDto[]>('/api/jobs'), '/api/stream', []);
+  const jobsNeedingConfirm = (liveJobs ?? []).filter(
+    (j) => j.failureGuard?.requiresConfirmation,
+  ).length;
+
   const primaryNav: { id: string; href: string; label: string; icon: IconName; badge?: number }[] =
     [
       { id: 'projects', href: '#/projects', label: 'Home', icon: 'layers' },
       { id: 'meetings', href: '#/meetings', label: 'Meetings', icon: 'chat' },
-      { id: 'jobs', href: '#/jobs', label: 'Schedules', icon: 'clock' },
+      {
+        id: 'jobs',
+        href: '#/jobs',
+        label: 'Schedules',
+        icon: 'clock',
+        ...(jobsNeedingConfirm > 0 ? { badge: jobsNeedingConfirm } : {}),
+      },
       { id: 'agents', href: '#/agents', label: 'Team', icon: 'bot' },
       { id: 'skills', href: '#/skills', label: 'Skills', icon: 'sparkles' },
       { id: 'connections', href: '#/connections', label: 'Models', icon: 'cpu' },

@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CommandPalette } from '../../src/components/CommandPalette.tsx';
+import { JobFailureBanner, JobFailureConfirmationModal } from '../../src/components/JobsPanel.tsx';
 import {
   filterModelOptions,
   ModelCombobox,
@@ -294,6 +295,70 @@ describe('T3 UI component render smoke tests', () => {
     const skillsHtml = renderToStaticMarkup(createElement(SkillsPage));
     expect(skillsHtml).toContain('Skills &amp; MCP Tools');
     expect(skillsHtml).toContain('Create Skill');
+
+    const blockedJob = {
+      id: 'job-1',
+      name: 'Daily Digest',
+      description: null,
+      goal: 'Send daily digest',
+      steps: [],
+      schedule: '0 9 * * *',
+      timezone: 'UTC',
+      enabled: true,
+      budget: null,
+      approveAll: null,
+      slack: false,
+      nextRunAt: null,
+      lastRun: { id: 't3', status: 'failed' as const, createdAt: '2026-12-12T09:00:00.000Z' },
+      failureGuard: {
+        consecutiveFailedDays: 3,
+        threshold: 3,
+        requiresConfirmation: true,
+        recentFailures: [
+          {
+            id: 't3',
+            day: '2026-12-12',
+            status: 'failed' as const,
+            error: 'Rate limited',
+            createdAt: '2026-12-12T09:00:00.000Z',
+          },
+          {
+            id: 't2',
+            day: '2026-12-11',
+            status: 'failed' as const,
+            error: 'Rate limited',
+            createdAt: '2026-12-11T09:00:00.000Z',
+          },
+          {
+            id: 't1',
+            day: '2026-12-10',
+            status: 'failed' as const,
+            error: 'Rate limited',
+            createdAt: '2026-12-10T09:00:00.000Z',
+          },
+        ],
+        acknowledgedAt: null,
+      },
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-12T09:00:00.000Z',
+    };
+    const bannerHtml = renderToStaticMarkup(
+      createElement(JobFailureBanner, { jobs: [blockedJob], onReview: () => {} }),
+    );
+    expect(bannerHtml).toContain('Daily Digest');
+    expect(bannerHtml).toContain('Review &amp; Confirm');
+
+    const modalHtml = renderToStaticMarkup(
+      createElement(JobFailureConfirmationModal, {
+        job: blockedJob,
+        onClose: () => {},
+        onResolved: () => {},
+      }),
+    );
+    expect(modalHtml).toContain('Failed 3 days in a row');
+    expect(modalHtml).toContain('Resume &amp; Run Now');
+    expect(modalHtml).toContain('Resume schedule');
+    expect(modalHtml).toContain('Pause job');
   });
 });
 

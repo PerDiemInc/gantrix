@@ -3,7 +3,12 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { agents, jobs, tasks } from '../../db/schema.ts';
-import { startJobRun } from '../../engine/job-runs.ts';
+import {
+  acknowledgeJobFailures,
+  clearJobFailureAck,
+  getJobFailureGuard,
+  startJobRun,
+} from '../../engine/job-runs.ts';
 import { HttpError, IdParams, notFound, parse } from '../http.ts';
 import type { ApiDeps } from '../server.ts';
 
@@ -75,14 +80,19 @@ const cleanBudget = (b: z.infer<typeof Fields>['budget'] | undefined): Partial<B
 export function jobRoutes(app: FastifyInstance, deps: ApiDeps): void {
   const { db, queues } = deps;
   async function dto(row: typeof jobs.$inferSelect): Promise<JobDto> {
-    const [last] = await db
-      .select({ id: tasks.id, status: tasks.status, createdAt: tasks.createdAt })
-      .from(tasks)
-      .where(eq(tasks.jobId, row.id))
-      .orderBy(desc(tasks.createdAt))
-      .limit(1);
+    const [[last], failureGuard] = await Promise.all([
+      db
+        .select({ id: tasks.id, status: tasks.status, createdAt: tasks.createdAt })
+        .from(tasks)
+        .where(eq(tasks.jobId, row.id))
+        .orderBy(desc(tasks.createdAt))
+        .limit(1),
+      getJobFailureGuard(db, row),
+    ]);
     const next =
-      row.enabled && row.schedule ? await queues.nextRun(row.id).catch(() => null) : null;
+      row.enabled && row.schedule && !failureGuard.requiresConfirmation
+        ? await queues.nextRun(row.id).catch(() => null)
+        : null;
     return {
       id: row.id,
       name: row.name,
@@ -97,6 +107,7 @@ export function jobRoutes(app: FastifyInstance, deps: ApiDeps): void {
       slack: row.slack,
       nextRunAt: next?.toISOString() ?? null,
       lastRun: last ? { ...last, createdAt: last.createdAt.toISOString() } : null,
+      failureGuard,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -199,15 +210,41 @@ export function jobRoutes(app: FastifyInstance, deps: ApiDeps): void {
     const { id } = parse(IdParams, request.params);
     const [row] = await db.delete(jobs).where(eq(jobs.id, id)).returning({ id: jobs.id });
     if (!row) throw notFound('Job');
+    await clearJobFailureAck(db, id);
     await queues.syncSchedule({ id, schedule: null, timezone: 'UTC', enabled: false });
     return reply.code(204).send();
+  });
+
+  // Confirm after 3 consecutive failing days: resume & run now, resume schedule, or pause job.
+  const ConfirmBody = z.object({
+    action: z.enum(['resume_and_run', 'resume', 'pause']).default('resume_and_run'),
+  });
+  app.post('/api/jobs/:id/confirm', async (request) => {
+    const { id } = parse(IdParams, request.params);
+    const { action } = parse(ConfirmBody, request.body ?? {});
+    const current = await get(id);
+    await acknowledgeJobFailures(db, current.id);
+    const nextEnabled = action === 'pause' ? false : true;
+    const [updated] = await db
+      .update(jobs)
+      .set({ enabled: nextEnabled, updatedAt: new Date() })
+      .where(eq(jobs.id, current.id))
+      .returning();
+    const row = updated ?? current;
+    await applySchedule(row);
+    if (action === 'resume_and_run') {
+      const result = await startJobRun(deps, row.id, { source: 'manual' });
+      if (!result.started) throw new HttpError(409, result.detail);
+      return { taskId: result.taskId, job: await dto(row) };
+    }
+    return { job: await dto(row) };
   });
 
   // Run now: the same as a schedule firing, but it says why when it can't start.
   app.post('/api/jobs/:id/run', async (request, reply) => {
     const { id } = parse(IdParams, request.params);
     await get(id);
-    const result = await startJobRun(deps, id);
+    const result = await startJobRun(deps, id, { source: 'manual' });
     if (!result.started) throw new HttpError(409, result.detail);
     return reply.code(201).send({ taskId: result.taskId });
   });

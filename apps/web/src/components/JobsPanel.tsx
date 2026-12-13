@@ -311,14 +311,197 @@ export function JobForm({
   );
 }
 
+export function JobFailureConfirmationModal({
+  job,
+  onClose,
+  onResolved,
+  onEdit,
+}: {
+  job: JobDto;
+  onClose: () => void;
+  onResolved: () => void;
+  onEdit?: (job: JobDto) => void;
+}) {
+  const [busy, setBusy] = useState<'resume_and_run' | 'resume' | 'pause' | null>(null);
+  const [error, setError] = useState('');
+  const guard = job.failureGuard;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const decide = async (action: 'resume_and_run' | 'resume' | 'pause') => {
+    setBusy(action);
+    setError('');
+    try {
+      const res = await api.post<{ taskId?: string; job: JobDto }>(`/api/jobs/${job.id}/confirm`, {
+        action,
+      });
+      onResolved();
+      onClose();
+      if (action === 'resume_and_run' && res.taskId) {
+        go(`/projects/${res.taskId}`);
+      }
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div
+      className="confirm-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="job-confirm-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="confirm-sheet">
+        <div className="confirm-sheet-head">
+          <span className="pill s-awaiting_approval">
+            <Icon name="alert" size={12} /> Failed {guard.consecutiveFailedDays} days in a row
+          </span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            disabled={busy !== null}
+            aria-label="Close confirmation dialog"
+          >
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+
+        <h2 id="job-confirm-title">{job.name}</h2>
+        <p className="muted">
+          This scheduled job failed {guard.consecutiveFailedDays} consecutive days, so Day{' '}
+          {guard.consecutiveFailedDays + 1} was not triggered automatically. Review the recent
+          failures below and choose how to proceed.
+        </p>
+
+        <ul className="confirm-failure-list" aria-label="Recent failing runs">
+          {guard.recentFailures.map((f) => (
+            <li key={f.id} className="confirm-failure-row">
+              <div className="confirm-failure-meta">
+                <strong className="mono">{f.day}</strong>
+                <span className={`pill s-${f.status}`}>{label(f.status)}</span>
+                <a href={`#/projects/${f.id}`} className="small push" onClick={onClose}>
+                  Inspect run ↗
+                </a>
+              </div>
+              {f.error && <p className="muted small confirm-failure-err">{f.error}</p>}
+            </li>
+          ))}
+        </ul>
+
+        {error && (
+          <p className="error small" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="confirm-sheet-actions">
+          {onEdit && (
+            <button
+              type="button"
+              className="ghost small"
+              disabled={busy !== null}
+              onClick={() => {
+                onClose();
+                onEdit(job);
+              }}
+            >
+              Edit job
+            </button>
+          )}
+          <div className="confirm-sheet-right">
+            <button
+              type="button"
+              className="ghost danger small"
+              disabled={busy !== null}
+              onClick={() => void decide('pause')}
+            >
+              {busy === 'pause' ? 'Pausing…' : 'Pause job'}
+            </button>
+            <button
+              type="button"
+              className="ghost small"
+              disabled={busy !== null}
+              onClick={() => void decide('resume')}
+            >
+              {busy === 'resume' ? 'Resuming…' : 'Resume schedule'}
+            </button>
+            <button
+              type="button"
+              className="primary small apple-cta"
+              disabled={busy !== null}
+              onClick={() => void decide('resume_and_run')}
+            >
+              <Icon name="play" size={12} />{' '}
+              {busy === 'resume_and_run' ? 'Starting…' : 'Resume & Run Now'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function JobFailureBanner({
+  jobs,
+  onReview,
+}: {
+  jobs: JobDto[];
+  onReview: (job: JobDto) => void;
+}) {
+  const blocked = jobs.filter((j) => j.failureGuard?.requiresConfirmation);
+  if (!blocked.length) return null;
+  return (
+    <section
+      className="job-guard-banner"
+      role="alert"
+      aria-label="Scheduled jobs awaiting confirmation"
+    >
+      {blocked.map((job) => (
+        <div key={job.id} className="job-guard-row">
+          <div className="job-guard-copy">
+            <span className="pill s-awaiting_approval">
+              <Icon name="alert" size={12} /> Confirmation required
+            </span>
+            <strong>{job.name}</strong>
+            <span className="muted small">
+              Failed {job.failureGuard.consecutiveFailedDays} days in a row — Day{' '}
+              {job.failureGuard.consecutiveFailedDays + 1} auto-run paused
+            </span>
+          </div>
+          <button type="button" className="primary small apple-cta" onClick={() => onReview(job)}>
+            Review &amp; Confirm
+          </button>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export function JobsPanel() {
   const { data, reload } = useLive(() => api.get<JobDto[]>('/api/jobs'), '/api/stream', []);
   const [editing, setEditing] = useState<JobDto | null>(null);
+  const [confirming, setConfirming] = useState<JobDto | null>(null);
   const [message, setMessage] = useState('');
   const jobs = data ?? [];
 
   const act = async (job: JobDto, what: 'run' | 'toggle' | 'delete') => {
     setMessage('');
+    if (what === 'run' && job.failureGuard?.requiresConfirmation) {
+      setConfirming(job);
+      return;
+    }
     try {
       if (what === 'run') {
         const { taskId } = await api.post<{ taskId: string }>(`/api/jobs/${job.id}/run`);
@@ -340,14 +523,23 @@ export function JobsPanel() {
       <section className="card empty">
         <h2>No jobs yet</h2>
         <p className="muted">A job is a saved list of steps, run on demand or on a schedule.</p>
-        <a className="button primary" href="#/new/job">
-          <Icon name="plus" /> New job
+        <a className="button primary apple-cta" href="#/new/job">
+          <Icon name="plus" /> New schedule
         </a>
       </section>
     );
   }
   return (
     <section className="stack" aria-label="Jobs">
+      <JobFailureBanner jobs={jobs} onReview={setConfirming} />
+      {confirming && (
+        <JobFailureConfirmationModal
+          job={confirming}
+          onClose={() => setConfirming(null)}
+          onResolved={reload}
+          onEdit={setEditing}
+        />
+      )}
       {editing && (
         <JobForm
           key={editing.id}
@@ -358,65 +550,94 @@ export function JobsPanel() {
       )}
       {jobs.length > 0 && (
         <div className="card">
-          <h2>Jobs</h2>
+          <div className="card-head">
+            <h2>Schedules</h2>
+            <a className="button ghost small" href="#/new/job">
+              <Icon name="plus" size={13} /> New
+            </a>
+          </div>
           {message && (
             <p className="error small" role="alert">
               {message}
             </p>
           )}
           <ul className="cards">
-            {jobs.map((job) => (
-              <li key={job.id} className="item">
-                <div className="item-head">
-                  <strong>{job.name}</strong>
-                  <span className={`pill ${job.enabled ? 's-succeeded' : 's-pending'}`}>
-                    {job.schedule ? (job.enabled ? 'scheduled' : 'paused') : 'manual'}
-                  </span>
-                  <button
-                    type="button"
-                    className="ghost small"
-                    onClick={() => void act(job, 'run')}
-                  >
-                    <Icon name="play" size={14} /> Run now
-                  </button>
-                  {job.schedule && (
-                    <button
-                      type="button"
-                      className="ghost small"
-                      onClick={() => void act(job, 'toggle')}
-                    >
-                      <Icon name={job.enabled ? 'pause' : 'play'} size={14} />{' '}
-                      {job.enabled ? 'Pause' : 'Play'}
-                    </button>
-                  )}
-                  <button type="button" className="ghost small" onClick={() => setEditing(job)}>
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost danger small"
-                    onClick={() => void act(job, 'delete')}
-                  >
-                    Delete
-                  </button>
-                </div>
-                <p className="muted small">
-                  {scheduleText(job)}
-                  {job.nextRunAt && ` · next ${new Date(job.nextRunAt).toLocaleString()}`}
-                </p>
-                <p className="small">
-                  {job.steps.map((s, i) => `${i + 1}. ${s.title}`).join('  →  ')}
-                </p>
-                {job.lastRun && (
+            {jobs.map((job) => {
+              const needsConfirm = job.failureGuard?.requiresConfirmation;
+              return (
+                <li key={job.id} className={`item${needsConfirm ? ' item-needs-confirm' : ''}`}>
+                  <div className="item-head">
+                    <strong>{job.name}</strong>
+                    {needsConfirm ? (
+                      <span className="pill s-awaiting_approval">
+                        <Icon name="alert" size={12} /> Failed{' '}
+                        {job.failureGuard.consecutiveFailedDays}d · needs confirmation
+                      </span>
+                    ) : (
+                      <span className={`pill ${job.enabled ? 's-succeeded' : 's-pending'}`}>
+                        {job.schedule ? (job.enabled ? 'scheduled' : 'paused') : 'manual'}
+                      </span>
+                    )}
+                    <div className="item-head-actions push">
+                      {needsConfirm ? (
+                        <button
+                          type="button"
+                          className="primary small apple-cta"
+                          onClick={() => setConfirming(job)}
+                        >
+                          Review &amp; Confirm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="ghost small"
+                          onClick={() => void act(job, 'run')}
+                        >
+                          <Icon name="play" size={14} /> Run now
+                        </button>
+                      )}
+                      {job.schedule && !needsConfirm && (
+                        <button
+                          type="button"
+                          className="ghost small"
+                          onClick={() => void act(job, 'toggle')}
+                        >
+                          <Icon name={job.enabled ? 'pause' : 'play'} size={14} />{' '}
+                          {job.enabled ? 'Pause' : 'Play'}
+                        </button>
+                      )}
+                      <button type="button" className="ghost small" onClick={() => setEditing(job)}>
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost danger small"
+                        onClick={() => void act(job, 'delete')}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
                   <p className="muted small">
-                    Last run{' '}
-                    <a href={`#/projects/${job.lastRun.id}`}>
-                      {label(job.lastRun.status)}, {ago(job.lastRun.createdAt)}
-                    </a>
+                    {scheduleText(job)}
+                    {needsConfirm
+                      ? ' · automatic runs paused until confirmed'
+                      : job.nextRunAt && ` · next ${new Date(job.nextRunAt).toLocaleString()}`}
                   </p>
-                )}
-              </li>
-            ))}
+                  <p className="small">
+                    {job.steps.map((s, i) => `${i + 1}. ${s.title}`).join('  →  ')}
+                  </p>
+                  {job.lastRun && (
+                    <p className="muted small">
+                      Last run{' '}
+                      <a href={`#/projects/${job.lastRun.id}`}>
+                        {label(job.lastRun.status)}, {ago(job.lastRun.createdAt)}
+                      </a>
+                    </p>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

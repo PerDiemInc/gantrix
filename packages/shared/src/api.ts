@@ -234,6 +234,22 @@ export interface TaskDto {
   finishedAt: string | null;
 }
 
+export interface JobFailureRunDto {
+  id: string;
+  day: string;
+  status: TaskStatus;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface JobFailureGuardDto {
+  consecutiveFailedDays: number;
+  threshold: number;
+  requiresConfirmation: boolean;
+  recentFailures: JobFailureRunDto[];
+  acknowledgedAt: string | null;
+}
+
 /** A saved job: ordered steps, run on demand or on a cron schedule. */
 export interface JobDto {
   id: string;
@@ -248,9 +264,11 @@ export interface JobDto {
   budget: Partial<Budget> | null;
   approveAll: boolean | null;
   slack: boolean;
-  /** When the schedule fires next; null if paused or unscheduled. */
+  /** When the schedule fires next; null if paused, unscheduled, or awaiting failure confirmation. */
   nextRunAt: string | null;
   lastRun: { id: string; status: TaskStatus; createdAt: string } | null;
+  /** Circuit breaker state: blocks automatic runs after 3 failing days in a row until confirmed. */
+  failureGuard: JobFailureGuardDto;
   createdAt: string;
   updatedAt: string;
 }

@@ -60,11 +60,12 @@ setConcurrency = (n) => {
   workWorker.concurrency = workerConcurrencyFor(n);
   console.log(`Model slots: ${n} local (worker pool: ${workWorker.concurrency}).`);
 };
-// A job's cron schedule fired: start a run (skipped while the last run is still going).
+// A job's cron schedule fired: start a run (skipped while the last run is still going,
+// or after 3 consecutive failing days until the user confirms).
 const scheduleWorker = new Worker<ScheduleJob>(
   SCHEDULES_QUEUE,
   async (job) => {
-    const result = await startJobRun(deps, job.data.jobId);
+    const result = await startJobRun(deps, job.data.jobId, { source: 'schedule' });
     if (!result.started) console.log(`Job ${job.data.jobId} not run: ${result.detail}`);
   },
   { connection, concurrency: 1 },

@@ -2,6 +2,7 @@ import {
   type AgentModelChoice,
   EXAMPLES,
   isTerminal,
+  type JobDto,
   type LiveAgentDto,
   type LiveDto,
   LOCAL_AGENTS,
@@ -16,7 +17,11 @@ import {
 import { type FormEvent, useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon } from '../components/Icon.tsx';
-import { JobsPanel } from '../components/JobsPanel.tsx';
+import {
+  JobFailureBanner,
+  JobFailureConfirmationModal,
+  JobsPanel,
+} from '../components/JobsPanel.tsx';
 import { ModelCombobox } from '../components/ModelPicker.tsx';
 import { useSlackStatus } from '../components/ProjectControls.tsx';
 import { PrScanSettings } from '../components/PrScanSettings.tsx';
@@ -531,9 +536,15 @@ export function NewProject({
 function ProjectCard({
   p,
   agents,
+  selecting,
+  selected,
+  onToggleSelect,
 }: {
   p: TaskListItem;
   agents: Map<string, { name: string; avatar?: string | null }>;
+  selecting?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
 }) {
   const name = (agentId: string | null) => (agentId && agents.get(agentId)?.name) || 'agent';
   const stepAgent = new Map(p.active.map((s) => [s.id, name(s.agentId)]));
@@ -543,7 +554,9 @@ function ProjectCard({
   const working = p.active.filter((s) => s.status !== 'queued');
   const queued = p.active.filter((s) => s.status === 'queued');
   return (
-    <li className={`project${p.pendingApprovals ? ' needs-you' : ''}${busy ? ' busy' : ''}`}>
+    <li
+      className={`project${p.pendingApprovals ? ' needs-you' : ''}${busy ? ' busy' : ''}${selecting ? ' selecting' : ''}${selected ? ' selected' : ''}`}
+    >
       {busy && (
         <div className="busy-bar" role="status">
           <span className="busy-dot" aria-hidden="true" />
@@ -554,8 +567,23 @@ function ProjectCard({
               : 'Running'}
         </div>
       )}
-      <a className="project-link" href={`#/projects/${p.id}`}>
+      <a
+        className="project-link"
+        href={`#/projects/${p.id}`}
+        aria-current={selected ? 'true' : undefined}
+        onClick={(e) => {
+          if (selecting && onToggleSelect) {
+            e.preventDefault();
+            onToggleSelect(p.id);
+          }
+        }}
+      >
         <div className="project-head">
+          {selecting && (
+            <span className={`select-check${selected ? ' checked' : ''}`} aria-hidden="true">
+              {selected && <Icon name="check" size={11} />}
+            </span>
+          )}
           <StatusPill status={p.status} />
           {!p.approveAll && (
             <span className="pill ask" title="Risky tool calls wait for your approval">
@@ -675,24 +703,156 @@ function RunningAgentsBanner() {
 }
 
 export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkView }) {
-  const { data, error } = useLive(
+  const { data, error, reload } = useLive(
     () => api.get<TaskListItem[]>('/api/tasks?limit=100'),
+    '/api/stream',
+    [],
+  );
+  const { data: jobsData, reload: reloadJobs } = useLive(
+    () => api.get<JobDto[]>('/api/jobs'),
     '/api/stream',
     [],
   );
   const agents = useAgents();
   const [view, setView] = useState<WorkView>(initialView);
   const [filter, setFilter] = useState<Filter>('all');
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState<'stop' | 'delete' | null>(null);
+  const [bulkNotice, setBulkNotice] = useState('');
+  const [confirmingJob, setConfirmingJob] = useState<JobDto | null>(null);
 
   useEffect(() => {
     setView(initialView);
   }, [initialView]);
 
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !bulkBusy) {
+        setSelecting(false);
+        setSelectedIds(new Set());
+        setConfirmBulkDelete(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selecting, bulkBusy]);
+
   const all = data ?? [];
+  const jobs = jobsData ?? [];
   const active = all.filter((p) => !isTerminal(p.status));
   const you = all.filter((p) => p.pendingApprovals > 0 || p.status === 'needs_attention');
   const done = all.filter((p) => isTerminal(p.status));
   const shown = { all, active, you, done }[filter];
+
+  // Keep selectedIds synced with currently existing tasks.
+  const existingIds = new Set(all.map((p) => p.id));
+  const selectedProjects = all.filter((p) => selectedIds.has(p.id) && existingIds.has(p.id));
+  const selectedActive = selectedProjects.filter((p) => !isTerminal(p.status));
+  const allShownSelected = shown.length > 0 && shown.every((p) => selectedIds.has(p.id));
+
+  const toggleSelect = (id: string) => {
+    setConfirmBulkDelete(false);
+    setBulkNotice('');
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllShown = () => {
+    setConfirmBulkDelete(false);
+    setBulkNotice('');
+    if (allShownSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const p of shown) next.delete(p.id);
+        return next;
+      });
+    } else {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const p of shown) next.add(p.id);
+        return next;
+      });
+    }
+  };
+
+  const exitSelection = () => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+    setConfirmBulkDelete(false);
+    setBulkNotice('');
+  };
+
+  const bulkStop = async () => {
+    if (!selectedActive.length) return;
+    setBulkBusy('stop');
+    setBulkNotice('');
+    try {
+      const results = await Promise.allSettled(
+        selectedActive.map((p) => api.post(`/api/tasks/${p.id}/stop`)),
+      );
+      const ok = results.filter((r) => r.status === 'fulfilled').length;
+      const failed = results.length - ok;
+      reload();
+      setBulkNotice(
+        failed
+          ? `Stopped ${ok} project${ok === 1 ? '' : 's'}; ${failed} could not be stopped.`
+          : `Stopped ${ok} project${ok === 1 ? '' : 's'}.`,
+      );
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
+  const bulkDelete = async () => {
+    if (!selectedProjects.length) return;
+    setBulkBusy('delete');
+    setBulkNotice('');
+    setConfirmBulkDelete(false);
+    try {
+      // Stop any running selected projects first so they can be deleted cleanly.
+      if (selectedActive.length > 0) {
+        await Promise.allSettled(selectedActive.map((p) => api.post(`/api/tasks/${p.id}/stop`)));
+      }
+      const remaining = new Set<string>();
+      let deletedCount = 0;
+      let busyCount = 0;
+      await Promise.all(
+        selectedProjects.map(async (p) => {
+          try {
+            await api.del(`/api/tasks/${p.id}`);
+            deletedCount++;
+          } catch (err) {
+            const msg = (err as Error).message;
+            if (msg.includes('wait for running tasks') || msg.includes('409')) busyCount++;
+            remaining.add(p.id);
+          }
+        }),
+      );
+      reload();
+      setSelectedIds(remaining);
+      if (remaining.size === 0) {
+        setSelecting(false);
+        setBulkNotice('');
+      } else if (busyCount > 0) {
+        setBulkNotice(
+          `Deleted ${deletedCount}. Stopped ${busyCount} running project${busyCount === 1 ? '' : 's'} — wait a moment for active steps to wind down, then click Delete again.`,
+        );
+      } else {
+        setBulkNotice(
+          `Deleted ${deletedCount}; ${remaining.size} project${remaining.size === 1 ? '' : 's'} could not be deleted.`,
+        );
+      }
+    } finally {
+      setBulkBusy(null);
+    }
+  };
   const tabs: [Filter, string, number][] = [
     ['all', 'All', all.length],
     ['active', 'Running', active.length],
@@ -735,6 +895,18 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
         </div>
       </header>
 
+      {view === 'projects' && <JobFailureBanner jobs={jobs} onReview={setConfirmingJob} />}
+      {confirmingJob && (
+        <JobFailureConfirmationModal
+          job={confirmingJob}
+          onClose={() => setConfirmingJob(null)}
+          onResolved={() => {
+            reloadJobs();
+            reload();
+          }}
+        />
+      )}
+
       <RunningAgentsBanner />
 
       {view === 'projects' && <NewProject embedded onClose={() => {}} />}
@@ -757,21 +929,103 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
         <>
           <div className="threads-section-bar">
             <h2>Recent</h2>
-            <div className="segmented small-seg" role="tablist" aria-label="Filter projects">
-              {tabs.map(([key, text, n]) => (
+            <div className="threads-bar-controls">
+              <div className="segmented small-seg" role="tablist" aria-label="Filter projects">
+                {tabs.map(([key, text, n]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === key}
+                    className={filter === key ? 'active' : ''}
+                    onClick={() => setFilter(key)}
+                  >
+                    {text} <span className="count num">{n}</span>
+                  </button>
+                ))}
+              </div>
+              {shown.length > 0 && (
                 <button
-                  key={key}
                   type="button"
-                  role="tab"
-                  aria-selected={filter === key}
-                  className={filter === key ? 'active' : ''}
-                  onClick={() => setFilter(key)}
+                  className={`ghost small${selecting ? ' active' : ''}`}
+                  onClick={() => (selecting ? exitSelection() : setSelecting(true))}
                 >
-                  {text} <span className="count num">{n}</span>
+                  {selecting ? 'Done' : 'Select'}
                 </button>
-              ))}
+              )}
             </div>
           </div>
+
+          {selecting && (
+            <section className="bulk-action-bar" aria-label="Bulk project actions">
+              <div className="bulk-action-left">
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={bulkBusy !== null || shown.length === 0}
+                  onClick={toggleSelectAllShown}
+                >
+                  {allShownSelected ? 'Clear' : `Select all (${shown.length})`}
+                </button>
+                <span className="muted small num">{selectedProjects.length} selected</span>
+              </div>
+
+              {confirmBulkDelete ? (
+                <div className="bulk-action-right">
+                  <span className="small">
+                    Delete {selectedProjects.length} project
+                    {selectedProjects.length === 1 ? '' : 's'}?
+                    {selectedActive.length > 0 ? ' Running ones will stop first.' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost small"
+                    disabled={bulkBusy !== null}
+                    onClick={() => setConfirmBulkDelete(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="danger small apple-cta"
+                    disabled={bulkBusy !== null}
+                    onClick={() => void bulkDelete()}
+                  >
+                    {bulkBusy === 'delete' ? 'Deleting…' : 'Confirm Delete'}
+                  </button>
+                </div>
+              ) : (
+                <div className="bulk-action-right">
+                  {selectedActive.length > 0 && (
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={bulkBusy !== null}
+                      onClick={() => void bulkStop()}
+                    >
+                      <Icon name="pause" size={13} />{' '}
+                      {bulkBusy === 'stop' ? 'Stopping…' : `Stop (${selectedActive.length})`}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ghost danger small"
+                    disabled={bulkBusy !== null || selectedProjects.length === 0}
+                    onClick={() => setConfirmBulkDelete(true)}
+                  >
+                    <Icon name="x" size={13} /> Delete
+                    {selectedProjects.length > 0 ? ` (${selectedProjects.length})` : ''}
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
+          {bulkNotice && (
+            <p className="muted small" role="status">
+              {bulkNotice}
+            </p>
+          )}
 
           {error && (
             <p className="error" role="alert">
@@ -801,7 +1055,14 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
           {shown.length > 0 && (
             <ul className="projects">
               {shown.map((p) => (
-                <ProjectCard key={p.id} p={p} agents={agents} />
+                <ProjectCard
+                  key={p.id}
+                  p={p}
+                  agents={agents}
+                  selecting={selecting}
+                  selected={selectedIds.has(p.id)}
+                  onToggleSelect={toggleSelect}
+                />
               ))}
             </ul>
           )}
