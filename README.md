@@ -26,38 +26,34 @@ Plan company goals like a Gantt chart, hold live multi-agent meetings where agen
 
 ### See it
 
-<p align="center"><img src="site/assets/screenshots/projects.webp" alt="The Projects page with Projects, Jobs and Running agents tabs, New Project and New Job buttons and project cards with progress bars and agent avatars" width="900"></p>
+<p align="center"><img src="site/assets/screenshots/projects.webp" alt="Gantrix Home screen in dark mode with centered prompt composer, Projects/Team Chat/Schedules mode switcher, and recent project cards with status pills and agent avatars" width="900"></p>
 
 <details>
-<summary><b>More screenshots</b>: a project page, the task board with sub-agents, New project, offloading, New Job, Agents</summary>
+<summary><b>More screenshots</b>: 3-pane Project Workspace, 3-column Model Picker (Local OSS + Cloud), Multi-Agent Meetings, Team Roster, Models &amp; Providers Hub</summary>
 
-**A project, its team and its questions.** Name, description and OKR goal, budgets you can extend, Stop and Cancel, and a question an agent asked you with options to pick.
+**3-pane Project Workspace.** Live team conversation and judge checks in the center, with the Kanban board, Gantt timeline, files, diffs, and live preview in the right-hand Inspector.
 
-<img src="site/assets/screenshots/project.webp" alt="The Crumb & Co website project page: title with rename, Stop and Cancel buttons, token and time budgets, a question from the cpo agent with three answer options, the team panel and the chat" width="800">
+<img src="site/assets/screenshots/project.webp" alt="Gantrix 3-pane Project Workspace showing the sidebar, live agent conversation stream, and Kanban board in the right Inspector" width="800">
 
-**A task board with sub-agents.** To do, In progress, Needs you and Done. The devops lead waits while its aws-engineer sub-agent writes Terraform; designs show as previews below.
+**T3Code-style 3-column Model Picker per agent.** Mix local open-source Ollama models (`Local · OSS`) with OpenAI, Claude, and Google Gemini — complete with favorite `⌘1`–`⌘9` shortcuts and a Thinking Level selector (`Low / Medium / High / Extra`).
 
-<img src="site/assets/screenshots/board.webp" alt="The task board: cards for each task with assignee avatars, including a sub-task for aws-engineer marked as a sub-task of Set up hosting on AWS, and three design style previews below" width="800">
+<img src="site/assets/screenshots/model-picker.webp" alt="3-column Model Picker open on an agent card showing provider icon rail, Local OSS and cloud models with shortcuts, and Thinking Level column" width="800">
 
-**Describe it, set an OKR, pick the team.** Name and description, a goal with an OKR example and Generate from description, the team, each member’s model and a time limit.
+**Multi-agent Team Meetings.** Run ad-hoc rooms or project-linked meetings across 1–3 rounds, see each agent's model and Local/Cloud badge, and promote decisions straight into an executable project.
 
-<img src="site/assets/screenshots/new-project.webp" alt="The New project form with numbered sections: name and description, goal with a Generate from description button, and the team picker with ten agents" width="800">
+<img src="site/assets/screenshots/meetings.webp" alt="Gantrix Multi-Agent Meetings room with Ad-hoc and Planned mode toggle, multi-round discussion, and Start Project action" width="800">
 
-**Hand the work to Claude or ChatGPT.** One switch runs the team on the coding agents you already have on this machine, with your own login. The planner and judge stay on your default model.
+**Your AI C-suite roster.** Clean 2-column Team directory with clickable Local/Cloud model pills, skills, and collapsible per-agent settings.
 
-<img src="site/assets/screenshots/offload.webp" alt="The Models section of the New project form: Run the work on set to ChatGPT, with cpo, designer and engineer each showing ChatGPT for this project, then a 3 hour time limit" width="800">
+<img src="site/assets/screenshots/agents.webp" alt="Gantrix Team page showing 2-column AI company roster with Default model bar and clickable model pills" width="800">
 
-<img src="site/assets/screenshots/new-job.webp" alt="The New Job form: a name, description and goal, then ordered steps that each pick an agent, with a schedule" width="800">
+**Models &amp; Providers Hub.** Connect local Ollama, LM Studio, Claude Code CLI, and ChatGPT Codex CLI alongside Google Gemini, OpenAI, Anthropic, and custom HTTP servers.
 
-**Save a repeatable job.** Ordered steps, each done by one agent, run on demand or on a cron schedule.
-
-**Each agent on its own model.** Local Ollama by default; switch any agent to Claude Code, OpenAI, Anthropic or your own server.
-
-<img src="site/assets/screenshots/agents.webp" alt="The Agents page: agent cards with Runs on, a time limit and Slack chat set up per agent, and the Add agent form" width="800">
+<img src="site/assets/screenshots/models-hub.webp" alt="Gantrix Models and Providers hub showing Local Models and Machine CLIs and Remote Cloud APIs" width="800">
 
 </details>
 
-Most screenshots come from a demo with a made-up bakery; Projects, New Job and Agents are from a local instance.
+All screenshots are captured from a live local Gantrix instance.
 
 **Site:** https://perdieminc.github.io/gantrix/ has an overview and the same getting-started steps.
 Compare: [Gantrix vs CrewAI](https://perdieminc.github.io/gantrix/vs/crewai/) ·
