@@ -170,32 +170,34 @@ export function NewProject({
     }
   };
 
+  const optionSummary = [
+    team.size > 0 ? `${team.size} agents` : null,
+    offload ? LOCAL_AGENTS[offload].label : null,
+    askFirst ? 'Ask first' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
     <form
       className={`launchpad-card${embedded ? ' embedded' : ''}`}
       onSubmit={(e) => void submit(e)}
     >
-      <div className="launchpad-head">
-        <div>
-          <h2>{embedded ? 'Start a new multi-agent thread' : 'New project thread'}</h2>
-          <p className="muted small">
-            Describe what to build or solve. Pick a squad and mix local + remote models, or launch
-            straight away.
-          </p>
-        </div>
-        {!embedded && (
+      {!embedded && (
+        <div className="launchpad-head">
+          <h2>New project</h2>
           <button type="button" className="ghost small" onClick={onClose}>
             Close
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Main Prompt Box */}
+      {/* Calm Apple-style Composer */}
       <div className="launchpad-prompt-box">
         <textarea
           value={goal}
           onChange={(e) => setGoal(e.target.value)}
-          placeholder="What should the team build, review, or ship? (Press ⌘↵ to start)"
+          placeholder="Describe a goal for your AI team… (⌘↵ to start)"
           rows={embedded ? 3 : 4}
           required
           onKeyDown={(e) => {
@@ -205,124 +207,28 @@ export function NewProject({
           }}
         />
 
-        {/* Inline Launchpad Toolbar */}
         <div className="launchpad-toolbar">
           <div className="launchpad-toolbar-left">
-            <div className="segmented tiny-seg" role="tablist" aria-label="Model runtime">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={offload === ''}
-                className={offload === '' ? 'active' : ''}
-                onClick={() => setOffload('')}
-                title="Each agent uses its configured Local, Gemini, ChatGPT, or Claude model"
-              >
-                Agent Models
-              </button>
-              {localAgents.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={offload === a.id}
-                  className={offload === a.id ? 'active' : ''}
-                  disabled={!a.installed}
-                  title={
-                    a.installed
-                      ? `Run all agents on ${a.label} (${a.version ?? 'installed'})`
-                      : `${a.label} CLI not detected on this machine`
-                  }
-                  onClick={() => setOffload(a.id)}
-                >
-                  {a.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="segmented tiny-seg" role="tablist" aria-label="Approval mode">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={askFirst}
-                className={askFirst ? 'active' : ''}
-                onClick={() => setAskChoice(true)}
-                title="Ask before shell, web, MCP, and email tools"
-              >
-                <Icon name="hand" size={11} /> Ask first
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={!askFirst}
-                className={!askFirst ? 'active' : ''}
-                onClick={() => setAskChoice(false)}
-                title="Run tools automatically"
-              >
-                <Icon name="bolt" size={11} /> Auto
-              </button>
-            </div>
-
             <button
               type="button"
               className={`ghost small${showAdvanced ? ' active' : ''}`}
               onClick={() => setShowAdvanced((v) => !v)}
             >
-              <Icon name="sliders" size={12} /> Configure
+              <Icon name="sliders" size={13} />
+              {optionSummary ? optionSummary : 'Options'}
             </button>
           </div>
 
           <div className="launchpad-toolbar-right">
-            <a href="#/meetings" className="button ghost small">
-              <Icon name="chat" size={12} /> Team Chat
-            </a>
             <button
               type="submit"
-              className="primary small"
+              className="primary small apple-cta"
               disabled={busy || !goal.trim() || env.errors.length > 0}
             >
-              <Icon name="play" size={12} /> {busy ? 'Launching…' : 'Launch Thread'}
+              {busy ? 'Starting…' : 'Start'} <Icon name="play" size={11} />
             </button>
           </div>
         </div>
-      </div>
-
-      {/* Team Preset Chips + Selected Agent Model Hot-Swappers */}
-      <div className="launchpad-presets">
-        <span className="muted small">Squads:</span>
-        <button
-          type="button"
-          className={`chip${team.size === 0 ? ' active-chip' : ''}`}
-          onClick={() => setTeam(new Set())}
-        >
-          Auto (All Agents)
-        </button>
-        {TEAM_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="chip"
-            title={preset.hint}
-            onClick={() => applyTeamPreset(preset.agents)}
-          >
-            {preset.label}
-          </button>
-        ))}
-        {Object.entries(EXAMPLES).map(([key, ex]) => (
-          <button
-            key={key}
-            type="button"
-            className="chip"
-            onClick={() => {
-              setName(ex.title);
-              setDescription(ex.description);
-              setGoal(ex.goal);
-              setMinutes(String(ex.maxMinutes));
-              applyTeamPreset([...ex.agents]);
-            }}
-          >
-            <Icon name="sparkles" size={11} /> {ex.title}
-          </button>
-        ))}
       </div>
 
       {members.length > 0 && (
@@ -386,9 +292,102 @@ export function NewProject({
         </div>
       )}
 
-      {/* Collapsible Advanced Configuration */}
+      {/* Progressive-Disclosure Options Drawer */}
       {showAdvanced && (
         <div className="launchpad-advanced stack">
+          <div className="launchpad-options-row">
+            <div className="segmented tiny-seg" role="tablist" aria-label="Model runtime">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={offload === ''}
+                className={offload === '' ? 'active' : ''}
+                onClick={() => setOffload('')}
+                title="Each agent uses its configured Local, Gemini, ChatGPT, or Claude model"
+              >
+                Agent Models
+              </button>
+              {localAgents.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={offload === a.id}
+                  className={offload === a.id ? 'active' : ''}
+                  disabled={!a.installed}
+                  title={
+                    a.installed
+                      ? `Run all agents on ${a.label} (${a.version ?? 'installed'})`
+                      : `${a.label} CLI not detected on this machine`
+                  }
+                  onClick={() => setOffload(a.id)}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="segmented tiny-seg" role="tablist" aria-label="Approval mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!askFirst}
+                className={!askFirst ? 'active' : ''}
+                onClick={() => setAskChoice(false)}
+                title="Run tools automatically"
+              >
+                Auto
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={askFirst}
+                className={askFirst ? 'active' : ''}
+                onClick={() => setAskChoice(true)}
+                title="Ask before shell, web, MCP, and email tools"
+              >
+                Ask first
+              </button>
+            </div>
+          </div>
+
+          <div className="launchpad-presets">
+            <span className="muted small">Squad:</span>
+            <button
+              type="button"
+              className={`chip${team.size === 0 ? ' active-chip' : ''}`}
+              onClick={() => setTeam(new Set())}
+            >
+              All Agents
+            </button>
+            {TEAM_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="chip"
+                title={preset.hint}
+                onClick={() => applyTeamPreset(preset.agents)}
+              >
+                {preset.label}
+              </button>
+            ))}
+            {Object.entries(EXAMPLES).map(([key, ex]) => (
+              <button
+                key={key}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  setName(ex.title);
+                  setDescription(ex.description);
+                  setGoal(ex.goal);
+                  setMinutes(String(ex.maxMinutes));
+                  applyTeamPreset([...ex.agents]);
+                }}
+              >
+                <Icon name="sparkles" size={11} /> {ex.title}
+              </button>
+            ))}
+          </div>
           <div className="columns">
             <label>
               Project name <span className="muted small">(optional)</span>
@@ -697,84 +696,44 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
   const tabs: [Filter, string, number][] = [
     ['all', 'All', all.length],
     ['active', 'Running', active.length],
-    ['you', 'Needs you', you.length],
-    ['done', 'Finished', done.length],
+    ...(you.length > 0 ? ([['you', 'Needs you', you.length]] as [Filter, string, number][]) : []),
+    ['done', 'Done', done.length],
   ];
 
   return (
-    <div className="stack">
-      <header className="page-head launchpad-page-head">
-        <div>
-          <h1>
-            {view === 'jobs'
-              ? 'Scheduled / Cron'
-              : view === 'agents'
-                ? 'Running Agents'
-                : 'Launchpad'}
-          </h1>
-          <p className="muted">
-            {view === 'jobs'
-              ? 'Repeatable multi-agent workflows and scheduled repository checks.'
-              : view === 'agents'
-                ? 'Live local and cloud agent executions across your workspace.'
-                : 'Orchestrate your team of agents across local Ollama, Gemini, ChatGPT, and Claude.'}
-          </p>
-        </div>
-        {view !== 'projects' && (
-          <button type="button" className="ghost small" onClick={() => setView('projects')}>
-            <Icon name="layers" size={14} /> Back to Launchpad
+    <div className="stack apple-home">
+      <header className="apple-hero-head">
+        <h1>
+          {view === 'jobs'
+            ? 'Schedules'
+            : view === 'agents'
+              ? 'Running Agents'
+              : 'What should your team work on?'}
+        </h1>
+        <div className="segmented apple-mode-pill" role="tablist" aria-label="Workspace mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'projects'}
+            className={view === 'projects' ? 'active' : ''}
+            onClick={() => setView('projects')}
+          >
+            Projects
           </button>
-        )}
+          <a href="#/meetings" className="seg-link" role="tab" aria-selected={false}>
+            Team Chat
+          </a>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'jobs'}
+            className={view === 'jobs' ? 'active' : ''}
+            onClick={() => setView('jobs')}
+          >
+            Schedules
+          </button>
+        </div>
       </header>
-
-      {/* 3 First-Class Modes: Planned Project/Meeting · Ad-hoc Chat · Scheduled/Cron */}
-      <section className="mode-cards" aria-label="Workspace modes">
-        <button
-          type="button"
-          className={`mode-card${view === 'projects' ? ' active' : ''}`}
-          onClick={() => setView('projects')}
-        >
-          <div className="mode-card-top">
-            <span className="mode-icon mode-planned" aria-hidden="true">
-              <Icon name="layers" size={15} />
-            </span>
-            <strong>Planned Project &amp; Meeting</strong>
-            <span className="mode-tag mode-planned push">Goal</span>
-          </div>
-          <p className="muted small">
-            Break a goal into a Gantt plan, execute with agents, and hold project-linked meetings.
-          </p>
-        </button>
-        <a href="#/meetings" className="mode-card">
-          <div className="mode-card-top">
-            <span className="mode-icon mode-adhoc" aria-hidden="true">
-              <Icon name="chat" size={15} />
-            </span>
-            <strong>Ad-hoc Team Chat</strong>
-            <span className="mode-tag mode-adhoc push">Live</span>
-          </div>
-          <p className="muted small">
-            Spin up a spontaneous multi-agent room where agents debate across local &amp; cloud
-            models.
-          </p>
-        </a>
-        <button
-          type="button"
-          className={`mode-card${view === 'jobs' ? ' active' : ''}`}
-          onClick={() => setView('jobs')}
-        >
-          <div className="mode-card-top">
-            <span className="mode-icon mode-cron" aria-hidden="true">
-              <Icon name="clock" size={15} />
-            </span>
-            <strong>Scheduled / Cron</strong>
-            <span className="mode-tag mode-cron push">Cron</span>
-          </div>
-          <p className="muted small">
-            Save repeatable ordered agent workflows that run automatically on a cron schedule.
-          </p>
-        </button>
-      </section>
 
       <RunningAgentsBanner />
 
@@ -790,14 +749,14 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
         <>
           <JobsPanel />
           <PrScanSettings taskId="github-pr-scan" builtIn />
-          <p className="muted small">Each run of a job creates a thread under Launchpad.</p>
+          <p className="muted small">Each run of a schedule creates a project under Home.</p>
         </>
       )}
 
       {view === 'projects' && (
         <>
           <div className="threads-section-bar">
-            <h2>Recent Threads</h2>
+            <h2>Recent</h2>
             <div className="segmented small-seg" role="tablist" aria-label="Filter projects">
               {tabs.map(([key, text, n]) => (
                 <button

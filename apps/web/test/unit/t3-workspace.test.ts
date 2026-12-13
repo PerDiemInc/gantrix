@@ -279,7 +279,7 @@ describe('T3 UI component render smoke tests', () => {
     expect(roomHtml).toContain('Meetings');
     expect(roomHtml).toContain('Ad-hoc');
     expect(roomHtml).toContain('Planned');
-    expect(roomHtml).toContain('Promote to Project');
+    expect(roomHtml).toContain('Start Project');
     expect(roomHtml).toContain('1R');
     expect(roomHtml).toContain('2R');
     expect(roomHtml).toContain('3R');
@@ -287,9 +287,9 @@ describe('T3 UI component render smoke tests', () => {
     const launchHtml = renderToStaticMarkup(
       createElement(NewProject, { embedded: true, onClose: () => {} }),
     );
-    expect(launchHtml).toContain('Start a new multi-agent thread');
-    expect(launchHtml).toContain('Launch Thread');
-    expect(launchHtml).toContain('Web Build Squad');
+    expect(launchHtml).toContain('Describe a goal for your AI team');
+    expect(launchHtml).toContain('Options');
+    expect(launchHtml).toContain('Start');
 
     const skillsHtml = renderToStaticMarkup(createElement(SkillsPage));
     expect(skillsHtml).toContain('Skills &amp; MCP Tools');

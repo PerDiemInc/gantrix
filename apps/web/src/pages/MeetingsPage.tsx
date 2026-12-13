@@ -566,37 +566,27 @@ export function MeetingsPage() {
                   className="muted small"
                   title="Open linked project"
                 >
-                  Open project ↗
+                  Open ↗
                 </a>
               )}
             </div>
-            <span className="muted small">
-              {room.mode === 'planned' && linkedProject
-                ? `Planned meeting for "${projectTitle(linkedProject)}" · agents receive live project status & goal`
-                : `${pickedAgents.length} agents · Ad-hoc brainstorming across local & cloud models`}
-            </span>
           </div>
           <div className="room-header-actions">
-            <button
-              type="button"
-              className={`ghost small${showRoster ? ' active' : ''}`}
-              onClick={() => setShowRoster((v) => !v)}
-            >
-              <Icon name="users" size={14} /> Roster ({pickedAgents.length})
-            </button>
-            <button
-              type="button"
-              className="ghost small"
-              disabled={busy || !room.messages.length || !pickedAgents.length}
-              onClick={() => void continueDiscussion()}
-              title="Let the agents react to each other for one more round"
-            >
-              <Icon name="sparkles" size={14} /> +1 Round
-            </button>
+            {room.messages.length > 0 && (
+              <button
+                type="button"
+                className="ghost small"
+                disabled={busy || !pickedAgents.length}
+                onClick={() => void continueDiscussion()}
+                title="Let the agents react to each other for one more round"
+              >
+                <Icon name="sparkles" size={14} /> +1 Round
+              </button>
+            )}
             {room.mode === 'planned' && room.projectId ? (
               <button
                 type="button"
-                className="primary small"
+                className="primary small apple-cta"
                 disabled={busy || promoting || !room.messages.length}
                 onClick={() => void sendSummaryToLinkedProject()}
                 title="Post meeting alignment notes into the linked project's Team Stream"
@@ -606,12 +596,12 @@ export function MeetingsPage() {
             ) : (
               <button
                 type="button"
-                className="primary small"
+                className="primary small apple-cta"
                 disabled={busy || promoting || !pickedAgents.length}
                 onClick={() => void promoteToProject()}
                 title="Convert this room's team, models, and discussion into an executable project"
               >
-                <Icon name="play" size={13} /> {promoting ? 'Launching…' : 'Promote to Project'}
+                <Icon name="play" size={12} /> {promoting ? 'Starting…' : 'Start Project'}
               </button>
             )}
           </div>
@@ -690,19 +680,14 @@ export function MeetingsPage() {
                   <Avatar key={a.id} name={a.name} avatar={a.avatar} size={40} />
                 ))}
               </div>
-              <h3>
-                {room.mode === 'planned'
-                  ? 'Start your planned project meeting'
-                  : 'Start an ad-hoc team conversation'}
-              </h3>
+              <h3>{room.mode === 'planned' ? 'Project meeting' : 'Team conversation'}</h3>
               <p className="muted">
                 {room.mode === 'planned'
-                  ? 'Every teammate sees the linked project goal and live status. Use 2R or 3R so agents discuss tradeoffs together before sending decisions back to the project.'
-                  : 'Mix Local (Ollama) and Cloud (Gemini, ChatGPT, Claude) models per agent below. With 2+ rounds, agents reply to and critique each other automatically.'}
+                  ? 'Your team sees the linked project goal and live status. Use 2R or 3R so agents align together.'
+                  : 'Ask a question or @mention a teammate. Click any agent chip below to switch between Local and Cloud models.'}
               </p>
               <div className="chips">
                 {[
-                  'Debate the best WhatsApp Business onboarding flow for a local service business.',
                   'Review our current plan and call out the biggest risks and quick wins.',
                   '@cto and @designer: align on a lightweight architecture we can ship today.',
                 ].map((prompt) => (

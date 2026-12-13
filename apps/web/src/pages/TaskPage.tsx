@@ -266,34 +266,24 @@ export function TaskPage({ id }: { id: string }) {
 
             <div className="t3-header-actions">
               {!isTerminal(task.status) && (
-                <>
-                  <button
-                    type="button"
-                    className="ghost small"
-                    onClick={() => void control('stop')}
-                    title="Pause project"
-                  >
-                    <Icon name="pause" size={13} /> Pause
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost danger small"
-                    onClick={() => void cancel()}
-                  >
-                    <Icon name="stop" size={13} /> Cancel
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="ghost small"
+                  onClick={() => void control('stop')}
+                  title="Pause project"
+                >
+                  <Icon name="pause" size={13} /> Pause
+                </button>
               )}
               {stoppedByYou && (
                 <button
                   type="button"
-                  className="primary small"
+                  className="primary small apple-cta"
                   onClick={() => void control('resume')}
                 >
-                  <Icon name="play" size={13} /> Resume
+                  <Icon name="play" size={12} /> Resume
                 </button>
               )}
-              {isTerminal(task.status) && <DeleteProject task={task} />}
               <details className="t3-more-menu">
                 <summary className="icon-btn" title="Project options" aria-label="Project options">
                   <Icon name="sliders" size={14} />
@@ -304,8 +294,18 @@ export function TaskPage({ id }: { id: string }) {
                     <KeepGoingSwitch task={task} onChange={reload} />
                   )}
                   <a href={`#/projects/${task.id}/logs`} className="ws-menu-item">
-                    <Icon name="list" size={13} /> Full Execution Logs
+                    <Icon name="list" size={13} /> Execution Logs
                   </a>
+                  {!isTerminal(task.status) && (
+                    <button
+                      type="button"
+                      className="ws-menu-item danger"
+                      onClick={() => void cancel()}
+                    >
+                      <Icon name="stop" size={13} /> Cancel Project
+                    </button>
+                  )}
+                  {isTerminal(task.status) && <DeleteProject task={task} />}
                 </div>
               </details>
               <button

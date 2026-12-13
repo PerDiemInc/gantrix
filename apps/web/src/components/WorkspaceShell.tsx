@@ -165,19 +165,23 @@ export function WorkspaceShell({
 
   const primaryNav: { id: string; href: string; label: string; icon: IconName; badge?: number }[] =
     [
-      { id: 'projects', href: '#/projects', label: 'Launchpad', icon: 'layers' },
+      { id: 'projects', href: '#/projects', label: 'Home', icon: 'layers' },
       { id: 'meetings', href: '#/meetings', label: 'Meetings', icon: 'chat' },
-      { id: 'jobs', href: '#/jobs', label: 'Scheduled / Cron', icon: 'clock' },
-      { id: 'connections', href: '#/connections', label: 'Models', icon: 'cpu' },
-      { id: 'agents', href: '#/agents', label: 'Agents', icon: 'bot' },
+      { id: 'jobs', href: '#/jobs', label: 'Schedules', icon: 'clock' },
+      { id: 'agents', href: '#/agents', label: 'Team', icon: 'bot' },
       { id: 'skills', href: '#/skills', label: 'Skills', icon: 'sparkles' },
-      {
-        id: 'approvals',
-        href: '#/approvals',
-        label: 'Approvals',
-        icon: 'hand',
-        ...(pendingApprovals > 0 ? { badge: pendingApprovals } : {}),
-      },
+      { id: 'connections', href: '#/connections', label: 'Models', icon: 'cpu' },
+      ...(pendingApprovals > 0
+        ? [
+            {
+              id: 'approvals',
+              href: '#/approvals',
+              label: 'Approvals',
+              icon: 'hand' as IconName,
+              badge: pendingApprovals,
+            },
+          ]
+        : []),
     ];
 
   return (
@@ -192,20 +196,15 @@ export function WorkspaceShell({
             </svg>
             <span>Gantrix</span>
           </a>
-          <div className="ws-side-top-actions">
-            <a href="#/new/project" className="icon-btn" title="New project thread">
-              <Icon name="plus" size={15} />
-            </a>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={toggleSidebar}
-              title="Collapse sidebar (⌘B)"
-              aria-label="Collapse sidebar"
-            >
-              <Icon name="sidebar" size={15} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleSidebar}
+            title="Collapse sidebar (⌘B)"
+            aria-label="Collapse sidebar"
+          >
+            <Icon name="sidebar" size={15} />
+          </button>
         </div>
 
         <button
@@ -215,7 +214,7 @@ export function WorkspaceShell({
           aria-label="Open command palette"
         >
           <Icon name="search" size={14} />
-          <span>Search or jump…</span>
+          <span>Search</span>
           <kbd className="kbd">⌘K</kbd>
         </button>
 
@@ -263,16 +262,13 @@ export function WorkspaceShell({
 
         <div className="ws-threads-section">
           <div className="ws-section-head">
-            <span>Threads</span>
-            <a href="#/new/project" className="muted small">
-              + New
-            </a>
+            <span>Recent</span>
           </div>
           <ul className="ws-thread-list" aria-label="Recent project threads">
             {projects.length === 0 ? (
-              <li className="muted small ws-thread-empty">No threads yet</li>
+              <li className="muted small ws-thread-empty">No projects yet</li>
             ) : (
-              projects.slice(0, 18).map((p) => {
+              projects.slice(0, 12).map((p) => {
                 const active = route.page === 'project' && route.id === p.id;
                 const live = !isTerminal(p.status);
                 return (
@@ -301,33 +297,6 @@ export function WorkspaceShell({
         </div>
 
         <footer className="ws-side-footer">
-          <div className="ws-footer-links">
-            <a
-              href="#/connect/slack"
-              className={`ws-mini-link${route.page === 'connect' ? ' active' : ''}`}
-              title="Connect Slack"
-            >
-              <Icon name="hash" size={14} />
-              <span>Slack</span>
-            </a>
-            <a
-              href="#/settings"
-              className={`ws-mini-link${route.page === 'settings' ? ' active' : ''}`}
-              title="Settings"
-            >
-              <Icon name="settings" size={14} />
-              <span>Settings</span>
-            </a>
-            <a
-              href="#/system"
-              className={`ws-mini-link${route.page === 'system' ? ' active' : ''}`}
-              title="System & Docker Health"
-            >
-              <Icon name="monitor" size={14} />
-              <span>System</span>
-            </a>
-          </div>
-
           <div className="ws-health-bar">
             <a
               href="#/live"
@@ -352,7 +321,7 @@ export function WorkspaceShell({
                 type="button"
                 className="icon-btn"
                 onClick={cycle}
-                title={`Theme: ${mode} (click to switch)`}
+                title={`Theme: ${mode}`}
                 aria-label={`Switch theme (current: ${mode})`}
               >
                 <Icon name={themeIcon} size={14} />
@@ -362,11 +331,11 @@ export function WorkspaceShell({
                   type="button"
                   className="icon-btn"
                   onClick={() => setAccountMenu((v) => !v)}
-                  title="Workspace token & session"
-                  aria-label="Workspace session menu"
+                  title="Settings & Integrations"
+                  aria-label="Settings and integrations menu"
                   aria-expanded={accountMenu}
                 >
-                  <Icon name="sliders" size={14} />
+                  <Icon name="settings" size={14} />
                 </button>
                 {accountMenu && (
                   <div className="ws-account-menu">
@@ -375,20 +344,30 @@ export function WorkspaceShell({
                       className="ws-menu-item"
                       onClick={() => {
                         setAccountMenu(false);
-                        go('/connections');
+                        go('/settings');
                       }}
                     >
-                      <Icon name="cpu" size={14} /> Manage Models
+                      <Icon name="settings" size={14} /> Settings
                     </button>
                     <button
                       type="button"
                       className="ws-menu-item"
                       onClick={() => {
                         setAccountMenu(false);
-                        go('/settings');
+                        go('/connect/slack');
                       }}
                     >
-                      <Icon name="settings" size={14} /> Runtime Settings
+                      <Icon name="hash" size={14} /> Connect Slack
+                    </button>
+                    <button
+                      type="button"
+                      className="ws-menu-item"
+                      onClick={() => {
+                        setAccountMenu(false);
+                        go('/system');
+                      }}
+                    >
+                      <Icon name="monitor" size={14} /> System Health
                     </button>
                     <button
                       type="button"
