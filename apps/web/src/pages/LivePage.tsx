@@ -263,7 +263,7 @@ export function LivePage({ embedded = false }: { embedded?: boolean }) {
   const cloud = agents.filter((a) => !a.isLocal).length;
 
   return (
-    <div className="stack">
+    <div className={`stack${embedded ? '' : ' apple-page'}`}>
       <header className="page-head">
         <div>
           {embedded ? null : <h1>Running agents</h1>}

@@ -293,8 +293,18 @@ export function TaskPage({ id }: { id: string }) {
                   {(!isTerminal(task.status) || task.status === 'needs_attention') && (
                     <KeepGoingSwitch task={task} onChange={reload} />
                   )}
+                  <button
+                    type="button"
+                    className="ws-menu-item"
+                    onClick={() => {
+                      setChatWith('team');
+                      setRaw((v) => !v);
+                    }}
+                  >
+                    <Icon name="list" size={13} /> {raw ? 'Back to Team Stream' : 'Raw Events'}
+                  </button>
                   <a href={`#/projects/${task.id}/logs`} className="ws-menu-item">
-                    <Icon name="list" size={13} /> Execution Logs
+                    <Icon name="file" size={13} /> Execution Logs
                   </a>
                   {!isTerminal(task.status) && (
                     <button
@@ -325,14 +335,14 @@ export function TaskPage({ id }: { id: string }) {
               <button
                 type="button"
                 role="tab"
-                aria-selected={chatWith === 'team' && !raw}
-                className={chatWith === 'team' && !raw ? 'active' : ''}
+                aria-selected={chatWith === 'team'}
+                className={chatWith === 'team' ? 'active' : ''}
                 onClick={() => {
                   setChatWith('team');
                   setRaw(false);
                 }}
               >
-                <Icon name="chat" size={12} /> Team Stream
+                <Icon name="chat" size={12} /> Team
               </button>
               <button
                 type="button"
@@ -341,19 +351,7 @@ export function TaskPage({ id }: { id: string }) {
                 className={chatWith === 'owner' ? 'active' : ''}
                 onClick={() => setChatWith('owner')}
               >
-                <Icon name="bot" size={12} /> Ask Owner
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={chatWith === 'team' && raw}
-                className={chatWith === 'team' && raw ? 'active' : ''}
-                onClick={() => {
-                  setChatWith('team');
-                  setRaw(true);
-                }}
-              >
-                <Icon name="list" size={12} /> Raw Events
+                <Icon name="bot" size={12} /> Owner
               </button>
             </div>
 
@@ -419,7 +417,7 @@ export function TaskPage({ id }: { id: string }) {
               </span>
               <button
                 type="button"
-                className="primary small"
+                className="primary small apple-cta"
                 onClick={() => void extend({ minutes: 30, tokens: 100_000, replans: 2 })}
               >
                 +30m &amp; Continue

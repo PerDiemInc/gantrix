@@ -801,6 +801,35 @@ export function SkillsPage() {
   const [editing, setEditing] = useState<SkillDetailDto | null>(null);
   const [upgrading, setUpgrading] = useState<string | null>(null);
   const [showInstall, setShowInstall] = useState(false);
+  const [query, setQuery] = useState('');
+
+  const filteredSkills = skills.filter((s) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.description.toLowerCase().includes(q) ||
+      s.manifest.tools.some((t) => t.toLowerCase().includes(q))
+    );
+  });
+
+  const upgradeAllBundled = async () => {
+    setUpgrading('__all__');
+    setError('');
+    setNotice('');
+    let count = 0;
+    try {
+      for (const u of updates) {
+        await api.post('/api/skills/upgrade-bundled', { name: u.name });
+        count++;
+      }
+      setNotice(`Updated ${count} starter skill${count === 1 ? '' : 's'}.`);
+      load();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setUpgrading(null);
+  };
 
   const load = useCallback(() => {
     void api
@@ -882,13 +911,13 @@ export function SkillsPage() {
           </button>
           <button
             type="button"
-            className="primary small"
+            className="primary small apple-cta"
             onClick={() => {
               setEditing(null);
               setStudioOpen(true);
             }}
           >
-            <Icon name="plus" size={14} /> Create Skill
+            <Icon name="plus" size={13} /> Create Skill
           </button>
         </div>
       </header>
@@ -927,9 +956,16 @@ export function SkillsPage() {
             <h2>
               <Icon name="sparkles" size={14} /> Starter Skill Updates ({updates.length})
             </h2>
-            <span className="muted small">
-              Upgrades auto-migrate attached agents to the new checksummed version.
-            </span>
+            {updates.length > 1 && (
+              <button
+                type="button"
+                className="primary small apple-cta"
+                disabled={upgrading !== null}
+                onClick={() => void upgradeAllBundled()}
+              >
+                {upgrading === '__all__' ? 'Updating…' : `Update all (${updates.length})`}
+              </button>
+            )}
           </div>
           <ul className="cards">
             {updates.map((u) => (
@@ -1010,23 +1046,46 @@ export function SkillsPage() {
         </section>
       )}
 
-      <section className="card">
-        <h2>Installed Skills ({skills.length})</h2>
+      <section className="stack" aria-label="Installed skills">
+        <div className="threads-section-bar">
+          <h2>Installed Skills ({filteredSkills.length})</h2>
+          {skills.length > 0 && (
+            <div className="apple-search-input">
+              <Icon name="search" size={13} />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter skills…"
+                aria-label="Filter installed skills"
+              />
+            </div>
+          )}
+        </div>
         {!skills.length && <p className="muted">No skills installed yet.</p>}
-        <ul className="cards">
-          {skills.map((s) => (
-            <li key={s.id} className="item">
+        {skills.length > 0 && !filteredSkills.length && (
+          <p className="muted small">No skills match &ldquo;{query}&rdquo;.</p>
+        )}
+        <ul className="skills-grid">
+          {filteredSkills.map((s) => (
+            <li key={s.id} className="skill-card">
               <div className="item-head">
                 <strong>{s.name}</strong>
                 <span className="muted mono small">v{s.version}</span>
-                <button type="button" className="ghost small push" onClick={() => void openEdit(s)}>
-                  <Icon name="edit" size={12} /> Edit
-                </button>
-                <button type="button" className="ghost danger small" onClick={() => void remove(s)}>
-                  Remove
-                </button>
+                <div className="item-head-actions push">
+                  <button type="button" className="ghost small" onClick={() => void openEdit(s)}>
+                    <Icon name="edit" size={12} /> Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost danger small"
+                    onClick={() => void remove(s)}
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
-              <p>{s.description}</p>
+              <p className="agent-card-desc">{s.description}</p>
               <div className="chips">
                 {s.manifest.tools.map((t) => (
                   <span key={t} className={`chip ${t === 'shell' ? 'warn' : ''}`}>
@@ -1040,12 +1099,12 @@ export function SkillsPage() {
                 ))}
               </div>
               {s.manifest.autoApprove.length > 0 && (
-                <p className="muted small">
-                  Runs without asking: {s.manifest.autoApprove.join(', ')}
+                <p className="muted small" style={{ margin: 0 }}>
+                  Auto-approved: {s.manifest.autoApprove.join(', ')}
                 </p>
               )}
               {s.sourceUrl && (
-                <p className="muted small">
+                <p className="muted small" style={{ margin: 0 }}>
                   From{' '}
                   <a href={s.sourceUrl} target="_blank" rel="noopener noreferrer">
                     {sourceLabel(s)}

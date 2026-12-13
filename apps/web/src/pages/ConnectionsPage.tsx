@@ -477,6 +477,7 @@ export function ConnectionsPage() {
   const { sources, refresh: refreshCatalog } = useModelSources();
   const [form, setForm] = useState<Form>(() => emptyForm('gemini'));
   const [editing, setEditing] = useState<ConnectionDto | null>(null);
+  const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
 
@@ -506,6 +507,7 @@ export function ConnectionsPage() {
   const applyPreset = (preset: ProviderPreset) => {
     setTab('models');
     setEditing(null);
+    setShowForm(true);
     setError('');
     setSaved('');
     setForm({
@@ -514,24 +516,30 @@ export function ConnectionsPage() {
       baseUrl: preset.id === 'lmstudio' ? preset.url : '',
       apiKey: preset.envHint ? `env:${preset.envHint}` : '',
     });
-    document
-      .getElementById('connection-form')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => {
+      document
+        .getElementById('connection-form')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
   };
 
   const edit = (c: ConnectionDto) => {
     setTab(isServiceProvider(c.provider) ? 'integrations' : 'models');
     setEditing(c);
+    setShowForm(true);
     setForm(formFrom(c));
     setError('');
     setSaved('');
-    document
-      .getElementById('connection-form')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => {
+      document
+        .getElementById('connection-form')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
   };
 
   const reset = () => {
     setEditing(null);
+    setShowForm(false);
     setForm(emptyForm(tab === 'integrations' ? 'github' : 'gemini'));
     setError('');
   };
@@ -597,13 +605,13 @@ export function ConnectionsPage() {
       if (editing) {
         await api.patch(`/api/connections/${editing.id}`, body);
         setSaved(`Saved ${form.name}.`);
-        const fresh = await api.get<ConnectionDto>(`/api/connections/${editing.id}`);
-        setEditing(fresh);
-        setForm(formFrom(fresh));
+        setEditing(null);
+        setShowForm(false);
       } else {
         await api.post('/api/connections', body);
-        setSaved(`Connected ${form.name}. Test it on the left.`);
+        setSaved(`Connected ${form.name}.`);
         setForm(emptyForm(form.provider));
+        setShowForm(false);
       }
       load();
       void refreshCatalog();
@@ -756,118 +764,19 @@ export function ConnectionsPage() {
         </section>
       )}
 
-      <div className="columns wide-left">
-        <section className="card">
-          <h2>{tab === 'models' ? 'Connected model providers' : 'Connected services'}</h2>
-          {tab === 'integrations' && (
-            <p className="slack-banner">
-              <span>
-                <b>Talk to your agents in Slack.</b> A step-by-step guide sets up the tokens.
-              </span>
-              <a className="button primary" href="#/connect/slack">
-                Connect Slack
-              </a>
-            </p>
-          )}
-          <ul className="cards">
-            {tab === 'models' && (
-              <li className="item">
-                <div className="item-head">
-                  <span className="provider-dot provider-ollama" />
-                  <strong>Ollama (built-in default)</strong>
-                  <span className="locality-pill local">local</span>
-                  <span className={`pill ${defaultOllama?.error ? 's-failed' : 's-succeeded'}`}>
-                    {defaultOllama?.error
-                      ? 'unreachable'
-                      : `${defaultOllama?.models.length ?? 0} models`}
-                  </span>
-                  <a href="#/settings" className="button ghost small push">
-                    Configure URL
-                  </a>
-                </div>
-                <p className="muted small">
-                  {defaultOllama?.error
-                    ? `Start Ollama locally or edit its address in Settings (${defaultOllama.error}).`
-                    : defaultOllama?.models.length
-                      ? `Available: ${defaultOllama.models.slice(0, 6).join(', ')}${defaultOllama.models.length > 6 ? '…' : ''}`
-                      : 'Ready for local models. Pull one with `ollama pull qwen3:8b`.'}
-                </p>
-              </li>
-            )}
-            {shownList.map((c) => {
-              const source = sources?.find((s) => s.connectionId === c.id);
-              return (
-                <li key={c.id} className={`item${editing?.id === c.id ? ' editing' : ''}`}>
-                  <div className="item-head">
-                    {!isServiceProvider(c.provider) && (
-                      <span className={`provider-dot ${providerBadge(c.provider).tone}`} />
-                    )}
-                    <strong>{c.name}</strong>
-                    <span className="muted mono small">
-                      {c.provider} · {c.effectiveUrl}
-                    </span>
-                    <span className={`locality-pill ${c.isLocal ? 'local' : 'cloud'}`}>
-                      {c.isLocal ? 'local' : 'cloud'}
-                    </span>
-                    {source && !isServiceProvider(c.provider) && (
-                      <span
-                        className={`pill ${source.error ? 's-needs_attention' : 's-succeeded'}`}
-                      >
-                        {source.error ? 'check key' : `${source.models.length} models`}
-                      </span>
-                    )}
-                    <button type="button" className="ghost small push" onClick={() => edit(c)}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost danger small"
-                      onClick={() => void remove(c)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  {Object.keys(c.headers).length > 0 && (
-                    <p className="mono small muted">
-                      {Object.entries(c.headers)
-                        .map(([k, v]) => `${k}: ${v}`)
-                        .join(' · ')}
-                    </p>
-                  )}
-                  {Object.keys(c.settings).length > 0 && (
-                    <p className="mono small muted">
-                      {Object.entries(c.settings)
-                        .map(([k, v]) => `${k}: ${v}`)
-                        .join(' · ')}
-                    </p>
-                  )}
-                  <TestPanel
-                    c={c}
-                    {...(editing?.id === c.id
-                      ? { onUsePath: (p: string) => set('replyPath', p) }
-                      : {})}
-                  />
-                </li>
-              );
-            })}
-            {shownList.length === 0 && (
-              <li className="muted small">
-                {tab === 'models'
-                  ? 'Pick a preset card above (Gemini, OpenAI, Claude, or LM Studio) to add a provider.'
-                  : 'No GitHub or Slack connections yet.'}
-              </li>
-            )}
-          </ul>
-        </section>
+      {saved && !showForm && (
+        <p className="ok-note" role="status">
+          <Icon name="check" size={14} /> {saved}
+        </p>
+      )}
 
+      {showForm && (
         <form id="connection-form" className="card" onSubmit={(e) => void submit(e)}>
           <div className="card-head">
             <h2>{editing ? `Edit ${editing.name}` : 'Connect provider'}</h2>
-            {editing && (
-              <button type="button" className="ghost small" onClick={reset}>
-                Cancel
-              </button>
-            )}
+            <button type="button" className="ghost small" onClick={reset}>
+              Close
+            </button>
           </div>
           <label>
             Connection name
@@ -1071,7 +980,7 @@ export function ConnectionsPage() {
             </details>
           )}
 
-          <button type="submit" className="primary">
+          <button type="submit" className="primary apple-cta">
             {editing ? 'Save changes' : 'Save connection'}
           </button>
           {saved && (
@@ -1085,7 +994,125 @@ export function ConnectionsPage() {
             </p>
           )}
         </form>
-      </div>
+      )}
+
+      <section className="card">
+        <div className="card-head">
+          <h2>{tab === 'models' ? 'Connected model providers' : 'Connected services'}</h2>
+          {tab === 'integrations' && !showForm && (
+            <button
+              type="button"
+              className="ghost small"
+              onClick={() => {
+                setEditing(null);
+                pickProvider('github');
+                setShowForm(true);
+              }}
+            >
+              <Icon name="plus" size={13} /> Add integration
+            </button>
+          )}
+        </div>
+        {tab === 'integrations' && (
+          <p className="slack-banner">
+            <span>
+              <b>Talk to your agents in Slack.</b> A step-by-step guide sets up the tokens.
+            </span>
+            <a className="button primary small apple-cta" href="#/connect/slack">
+              Connect Slack
+            </a>
+          </p>
+        )}
+        <ul className="cards">
+          {tab === 'models' && (
+            <li className="item">
+              <div className="item-head">
+                <span className="provider-dot provider-ollama" />
+                <strong>Ollama (built-in default)</strong>
+                <span className="locality-pill local">local</span>
+                <span className={`pill ${defaultOllama?.error ? 's-failed' : 's-succeeded'}`}>
+                  {defaultOllama?.error
+                    ? 'unreachable'
+                    : `${defaultOllama?.models.length ?? 0} models`}
+                </span>
+                <a href="#/settings" className="button ghost small push">
+                  Configure URL
+                </a>
+              </div>
+              <p className="muted small">
+                {defaultOllama?.error
+                  ? `Start Ollama locally or edit its address in Settings (${defaultOllama.error}).`
+                  : defaultOllama?.models.length
+                    ? `Available: ${defaultOllama.models.slice(0, 6).join(', ')}${defaultOllama.models.length > 6 ? '…' : ''}`
+                    : 'Ready for local models. Pull one with `ollama pull qwen3:8b`.'}
+              </p>
+            </li>
+          )}
+          {shownList.map((c) => {
+            const source = sources?.find((s) => s.connectionId === c.id);
+            return (
+              <li key={c.id} className={`item${editing?.id === c.id ? ' editing' : ''}`}>
+                <div className="item-head">
+                  {!isServiceProvider(c.provider) && (
+                    <span className={`provider-dot ${providerBadge(c.provider).tone}`} />
+                  )}
+                  <strong>{c.name}</strong>
+                  <span className="muted mono small">
+                    {c.provider} · {c.effectiveUrl}
+                  </span>
+                  <span className={`locality-pill ${c.isLocal ? 'local' : 'cloud'}`}>
+                    {c.isLocal ? 'local' : 'cloud'}
+                  </span>
+                  {source && !isServiceProvider(c.provider) && (
+                    <span className={`pill ${source.error ? 's-needs_attention' : 's-succeeded'}`}>
+                      {source.error ? 'check key' : `${source.models.length} models`}
+                    </span>
+                  )}
+                  <div className="item-head-actions push">
+                    <button type="button" className="ghost small" onClick={() => edit(c)}>
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost danger small"
+                      onClick={() => void remove(c)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                {Object.keys(c.headers).length > 0 && (
+                  <p className="mono small muted">
+                    {Object.entries(c.headers)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(' · ')}
+                  </p>
+                )}
+                {Object.keys(c.settings).length > 0 && (
+                  <p className="mono small muted">
+                    {Object.entries(c.settings)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(' · ')}
+                  </p>
+                )}
+                <TestPanel
+                  c={c}
+                  {...(editing?.id === c.id
+                    ? { onUsePath: (p: string) => set('replyPath', p) }
+                    : {})}
+                />
+              </li>
+            );
+          })}
+          {shownList.length === 0 && (
+            <li className="muted small">
+              {tab === 'models'
+                ? 'Pick a preset card above (Gemini, OpenAI, Claude, or LM Studio) to add a provider.'
+                : 'No GitHub or Slack connections yet.'}
+            </li>
+          )}
+        </ul>
+      </section>
     </div>
   );
 }
