@@ -265,10 +265,6 @@ export function TaskPage({ id }: { id: string }) {
             </div>
 
             <div className="t3-header-actions">
-              <SlackSwitch task={task} onChange={reload} />
-              {(!isTerminal(task.status) || task.status === 'needs_attention') && (
-                <KeepGoingSwitch task={task} onChange={reload} />
-              )}
               {!isTerminal(task.status) && (
                 <>
                   <button
@@ -277,7 +273,7 @@ export function TaskPage({ id }: { id: string }) {
                     onClick={() => void control('stop')}
                     title="Pause project"
                   >
-                    <Icon name="pause" size={13} /> Stop
+                    <Icon name="pause" size={13} /> Pause
                   </button>
                   <button
                     type="button"
@@ -298,6 +294,20 @@ export function TaskPage({ id }: { id: string }) {
                 </button>
               )}
               {isTerminal(task.status) && <DeleteProject task={task} />}
+              <details className="t3-more-menu">
+                <summary className="icon-btn" title="Project options" aria-label="Project options">
+                  <Icon name="sliders" size={14} />
+                </summary>
+                <div className="t3-more-popover">
+                  <SlackSwitch task={task} onChange={reload} />
+                  {(!isTerminal(task.status) || task.status === 'needs_attention') && (
+                    <KeepGoingSwitch task={task} onChange={reload} />
+                  )}
+                  <a href={`#/projects/${task.id}/logs`} className="ws-menu-item">
+                    <Icon name="list" size={13} /> Full Execution Logs
+                  </a>
+                </div>
+              </details>
               <button
                 type="button"
                 className={`ghost small${inspectorOpen ? ' active' : ''}`}

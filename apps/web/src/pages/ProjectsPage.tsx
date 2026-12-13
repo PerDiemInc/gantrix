@@ -685,6 +685,10 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
   const [view, setView] = useState<WorkView>(initialView);
   const [filter, setFilter] = useState<Filter>('all');
 
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
+
   const all = data ?? [];
   const active = all.filter((p) => !isTerminal(p.status));
   const you = all.filter((p) => p.pendingApprovals > 0 || p.status === 'needs_attention');
@@ -699,33 +703,28 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
 
   return (
     <div className="stack">
-      <header className="page-head">
+      <header className="page-head launchpad-page-head">
         <div>
-          <h1>Launchpad</h1>
+          <h1>
+            {view === 'jobs'
+              ? 'Scheduled / Cron'
+              : view === 'agents'
+                ? 'Running Agents'
+                : 'Launchpad'}
+          </h1>
           <p className="muted">
-            Orchestrate your team of agents across local Ollama, Gemini, ChatGPT, and Claude.
+            {view === 'jobs'
+              ? 'Repeatable multi-agent workflows and scheduled repository checks.'
+              : view === 'agents'
+                ? 'Live local and cloud agent executions across your workspace.'
+                : 'Orchestrate your team of agents across local Ollama, Gemini, ChatGPT, and Claude.'}
           </p>
         </div>
-        <div className="segmented" role="tablist" aria-label="Work">
-          {(
-            [
-              ['projects', 'Planned Projects'],
-              ['jobs', 'Scheduled / Cron'],
-              ['agents', 'Running Agents'],
-            ] as const
-          ).map(([key, text]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={view === key}
-              className={view === key ? 'active' : ''}
-              onClick={() => setView(key)}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
+        {view !== 'projects' && (
+          <button type="button" className="ghost small" onClick={() => setView('projects')}>
+            <Icon name="layers" size={14} /> Back to Launchpad
+          </button>
+        )}
       </header>
 
       {/* 3 First-Class Modes: Planned Project/Meeting · Ad-hoc Chat · Scheduled/Cron */}
@@ -736,7 +735,9 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
           onClick={() => setView('projects')}
         >
           <div className="mode-card-top">
-            <Icon name="layers" size={15} />
+            <span className="mode-icon mode-planned" aria-hidden="true">
+              <Icon name="layers" size={15} />
+            </span>
             <strong>Planned Project &amp; Meeting</strong>
             <span className="mode-tag mode-planned push">Goal</span>
           </div>
@@ -746,7 +747,9 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
         </button>
         <a href="#/meetings" className="mode-card">
           <div className="mode-card-top">
-            <Icon name="chat" size={15} />
+            <span className="mode-icon mode-adhoc" aria-hidden="true">
+              <Icon name="chat" size={15} />
+            </span>
             <strong>Ad-hoc Team Chat</strong>
             <span className="mode-tag mode-adhoc push">Live</span>
           </div>
@@ -761,7 +764,9 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
           onClick={() => setView('jobs')}
         >
           <div className="mode-card-top">
-            <Icon name="clock" size={15} />
+            <span className="mode-icon mode-cron" aria-hidden="true">
+              <Icon name="clock" size={15} />
+            </span>
             <strong>Scheduled / Cron</strong>
             <span className="mode-tag mode-cron push">Cron</span>
           </div>
@@ -784,14 +789,15 @@ export function ProjectsPage({ initialView = 'projects' }: { initialView?: WorkV
       {view === 'jobs' && (
         <>
           <JobsPanel />
+          <PrScanSettings taskId="github-pr-scan" builtIn />
           <p className="muted small">Each run of a job creates a thread under Launchpad.</p>
         </>
       )}
-      {view === 'projects' && <PrScanSettings taskId="github-pr-scan" builtIn />}
 
       {view === 'projects' && (
         <>
-          <div className="row-actions">
+          <div className="threads-section-bar">
+            <h2>Recent Threads</h2>
             <div className="segmented small-seg" role="tablist" aria-label="Filter projects">
               {tabs.map(([key, text, n]) => (
                 <button
