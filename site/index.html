@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gantrix: Open-Source AI Agent Orchestrator for Local Models</title>
-<meta name="description" content="Gantrix is an open-source AI agent orchestrator. It plans a goal as steps, runs them in parallel on local Ollama models and judges every result. MIT licensed.">
+<title>Gantrix: Run Your Company as a Solo Founder with a Team of AI Agents</title>
+<meta name="description" content="One open-source, local-first workspace for solo founders to run their company with a team of AI agents. Plan goals like a Gantt chart, hold multi-agent meetings, run cron jobs, and mix Ollama, Gemini, ChatGPT, and Claude. MIT licensed.">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
 <meta name="author" content="Per Diem">
 <meta name="theme-color" content="#fff6df" media="(prefers-color-scheme: light)">
@@ -18,22 +18,22 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Gantrix">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="Gantrix: open-source AI agents that work the plan">
-<meta property="og:description" content="Plan a goal as dependent steps, run them in parallel on local models, judge every result. MIT licensed.">
+<meta property="og:title" content="Gantrix: run your company as a solo founder with a team of AI agents">
+<meta property="og:description" content="One open-source workspace for solo founders: plan goals on a live Gantt chart, hold multi-agent meetings, automate cron workflows, and mix Ollama, Gemini, ChatGPT, and Claude. MIT licensed.">
 <meta property="og:image" content="https://perdieminc.github.io/gantrix/assets/social.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Gant, the Gantrix mascot, next to the Gantrix wordmark">
 <meta property="og:url" content="https://perdieminc.github.io/gantrix/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Gantrix: open-source AI agents that work the plan">
-<meta name="twitter:description" content="Plan a goal as dependent steps, run them in parallel on local models, judge every result. MIT licensed.">
+<meta name="twitter:title" content="Gantrix: run your company as a solo founder with a team of AI agents">
+<meta name="twitter:description" content="One open-source workspace for solo founders: plan goals on a live Gantt chart, hold multi-agent meetings, automate cron workflows, and mix Ollama, Gemini, ChatGPT, and Claude. MIT licensed.">
 <meta name="twitter:image" content="https://perdieminc.github.io/gantrix/assets/social.png">
 <meta name="twitter:image:alt" content="Gant, the Gantrix mascot, next to the Gantrix wordmark">
 <link rel="sitemap" type="application/xml" href="sitemap.xml">
 <link rel="stylesheet" href="assets/site.css">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://tryperdiem.com/#org","name":"Per Diem","url":"https://tryperdiem.com"},{"@type":"WebSite","@id":"https://perdieminc.github.io/gantrix/#website","url":"https://perdieminc.github.io/gantrix/","name":"Gantrix","description":"Open-source AI agents that work a plan like a Gantt chart, on your own machine.","inLanguage":"en","publisher":{"@id":"https://tryperdiem.com/#org"}},{"@type":"SoftwareApplication","@id":"https://perdieminc.github.io/gantrix/#software","name":"Gantrix","applicationCategory":"DeveloperApplication","applicationSubCategory":"AI agent orchestrator","operatingSystem":"macOS, Linux","softwareVersion":"0.1","softwareRequirements":"Node.js 26.13 or newer, Docker, Ollama","description":"Open-source, local-first AI agent orchestrator. It plans a goal as dependent steps, runs ready steps in parallel on Ollama models, has a judge check each result, and asks before risky tools run.","featureList":["Plans a goal as dependent steps and replans when steps fail","Runs ready steps in parallel, shown as a live Gantt chart","A judge checks every step and retries with feedback","Runs on local Ollama models; OpenAI, Anthropic, Claude Code and Codex are optional","Live page: the agents working now and the models loaded in memory","Skills as SKILL.md folders and MCP servers","Approvals before shell, web, MCP and email tools","Local image and video generation with ComfyUI"],"url":"https://perdieminc.github.io/gantrix/","image":"https://perdieminc.github.io/gantrix/assets/social.png","screenshot":"https://perdieminc.github.io/gantrix/assets/screenshots/projects.webp","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/PerDiemInc/gantrix","programmingLanguage":"TypeScript","sameAs":["https://github.com/PerDiemInc/gantrix"],"publisher":{"@id":"https://tryperdiem.com/#org"}},{"@type":"FAQPage","@id":"https://perdieminc.github.io/gantrix/#faq","mainEntity":[{"@type":"Question","name":"What is Gantrix?","acceptedAnswer":{"@type":"Answer","text":"Gantrix is an open-source, local-first AI agent orchestrator. You give it a goal and a team of agents with skills. It plans the goal as steps that depend on each other, runs the ready steps in parallel, has a judge check every result, and retries or replans until the goal is met or a budget runs out."}},{"@type":"Question","name":"Does my data leave my machine?","acceptedAnswer":{"@type":"Answer","text":"Not by default. Agents run on Ollama models on your machine, state lives in a local Postgres, and the API listens on 127.0.0.1 only. Task content leaves your machine only if you add a cloud connection such as OpenAI, Anthropic or Claude Code, or give an agent the web_fetch tool. Cloud connections are labelled cloud in the dashboard."}},{"@type":"Question","name":"Which models does Gantrix work with?","acceptedAnswer":{"@type":"Answer","text":"Ollama out of the box; the default model is qwen3:8b. You can also connect OpenAI, Anthropic, and anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. One switch runs a project on Claude Code or the Codex CLI with your own login. Each agent can use a different model."}},{"@type":"Question","name":"What do I need to run it?","acceptedAnswer":{"@type":"Answer","text":"Node.js 26.13 or newer, Docker for Postgres and Valkey, and Ollama, on macOS or Linux. The default model is about a 5 GB download, and the first task takes about 10 minutes to set up."}},{"@type":"Question","name":"How do I see which agents and models are running?","acceptedAnswer":{"@type":"Answer","text":"Open the Live page in the dashboard. It lists every agent working right now, the task and project it is on, the model it runs on, and whether that model is local or cloud. Below it are the models Ollama holds in memory: size, GPU or CPU, which agents use each one, and when it unloads."}},{"@type":"Question","name":"How is Gantrix different from CrewAI or LangGraph?","acceptedAnswer":{"@type":"Answer","text":"CrewAI and LangGraph are frameworks you build agent systems with in code. Gantrix is a ready-to-run app: API, worker, web dashboard and CLI. A planner writes the plan for you, steps run in parallel, and a judge checks each one. Gantrix is built on LangGraph.js. See Gantrix vs CrewAI and Gantrix vs LangGraph.js."}},{"@type":"Question","name":"Can agents run shell commands, and is that safe?","acceptedAnswer":{"@type":"Answer","text":"Only agents whose skills include the shell tool can. Shell is not sandboxed: it can do anything your user account can. Turn on Ask me before risky tools and every shell, web, MCP and email call waits for your approval. Shell commands and MCP servers never get the server's environment, so they cannot read your API keys."}},{"@type":"Question","name":"Is Gantrix free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Gantrix is MIT licensed and built on open-source software. Running it on local models costs nothing but your own hardware."}}]}]}
+{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://tryperdiem.com/#org","name":"Per Diem","url":"https://tryperdiem.com"},{"@type":"WebSite","@id":"https://perdieminc.github.io/gantrix/#website","url":"https://perdieminc.github.io/gantrix/","name":"Gantrix","description":"One open-source workspace for solo founders to run their company with a team of AI agents.","inLanguage":"en","publisher":{"@id":"https://tryperdiem.com/#org"}},{"@type":"SoftwareApplication","@id":"https://perdieminc.github.io/gantrix/#software","name":"Gantrix","applicationCategory":"DeveloperApplication","applicationSubCategory":"AI company workspace and agent orchestrator","operatingSystem":"macOS, Linux","softwareVersion":"0.1","softwareRequirements":"Node.js 26.13 or newer, Docker, Ollama","description":"Open-source, local-first AI company workspace for solo founders. Run a C-suite of AI agents across planned Gantt projects, multi-agent team meetings, and scheduled cron jobs, using local Ollama models or cloud models like Google Gemini, OpenAI, and Anthropic.","featureList":["Single command center for solo founders to manage an AI team (CTO, CMO, CRO, CPO, CISO, Designer, Engineer, DevOps)","Three workspace modes: Planned Projects & Meetings, Ad-hoc Multi-Agent Team Chat, and Scheduled / Cron Jobs","Plans a goal as dependent steps on a live Gantt chart and replans when steps fail","Runs ready steps in parallel with a judge checking every deliverable","Local-first on Ollama; mix Google Gemini, OpenAI, Anthropic, Claude Code, and Codex per agent","Live Local vs Cloud running-agent indicators across Launchpad, sidebar, meetings, and Live view","Skill Studio to create, AI-draft, update, and sandbox-test SKILL.md skills and MCP servers","Two-way Slack integration and approvals before shell, web, MCP and email tools","Local image and video generation with ComfyUI"],"url":"https://perdieminc.github.io/gantrix/","image":"https://perdieminc.github.io/gantrix/assets/social.png","screenshot":"https://perdieminc.github.io/gantrix/assets/screenshots/projects.webp","license":"https://opensource.org/licenses/MIT","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/PerDiemInc/gantrix","programmingLanguage":"TypeScript","sameAs":["https://github.com/PerDiemInc/gantrix"],"publisher":{"@id":"https://tryperdiem.com/#org"}},{"@type":"FAQPage","@id":"https://perdieminc.github.io/gantrix/#faq","mainEntity":[{"@type":"Question","name":"What is Gantrix?","acceptedAnswer":{"@type":"Answer","text":"Gantrix is an open-source, local-first workspace for solo founders to run their company with a team of AI agents. Give your AI team a goal, hold live multi-agent meetings, or schedule recurring cron jobs. Gantrix plans dependent steps on a live Gantt chart, runs ready work in parallel, judges every deliverable, and asks before risky tools run."}},{"@type":"Question","name":"Does my data leave my machine?","acceptedAnswer":{"@type":"Answer","text":"Not by default. Agents run on Ollama models on your machine, state lives in a local Postgres, and the API listens on 127.0.0.1 only. Task content leaves your machine only if you add a cloud connection such as Google Gemini, OpenAI, Anthropic, or Claude Code, or give an agent the web_fetch tool. Local and Cloud executions are labelled everywhere in the dashboard."}},{"@type":"Question","name":"Which models does Gantrix work with?","acceptedAnswer":{"@type":"Answer","text":"Ollama out of the box; the default model is qwen3:8b. You can also connect Google Gemini, OpenAI, Anthropic, and anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. One switch runs a project on Claude Code or the Codex CLI with your own login. Each agent can use a different model."}},{"@type":"Question","name":"What do I need to run it?","acceptedAnswer":{"@type":"Answer","text":"Node.js 26.13 or newer, Docker for Postgres and Valkey, and Ollama, on macOS or Linux. The default model is about a 5 GB download, and the first task takes about 10 minutes to set up."}},{"@type":"Question","name":"How do I see which agents and models are running?","acceptedAnswer":{"@type":"Answer","text":"Running agents appear live across the Launchpad, left sidebar, active project headers, and the Live page — each labelled Local or Cloud with the exact model and elapsed time. The Live page also lists every model Ollama holds in memory: size, GPU or CPU, which agents use each one, and when it unloads."}},{"@type":"Question","name":"How is Gantrix different from CrewAI or LangGraph?","acceptedAnswer":{"@type":"Answer","text":"CrewAI and LangGraph are frameworks you build agent systems with in code. Gantrix is a ready-to-run company workspace: API, worker, 3-pane web dashboard, multi-agent team chat, Skill Studio, Slack bridge, and CLI. Gantrix is built on LangGraph.js. See Gantrix vs CrewAI and Gantrix vs LangGraph.js."}},{"@type":"Question","name":"Can agents run shell commands, and is that safe?","acceptedAnswer":{"@type":"Answer","text":"Only agents whose skills include the shell tool can. Shell is not sandboxed: it can do anything your user account can. Turn on Ask me before risky tools and every shell, web, MCP and email call waits for your approval. Shell commands and MCP servers never get the server's environment, so they cannot read your API keys."}},{"@type":"Question","name":"Is Gantrix free?","acceptedAnswer":{"@type":"Answer","text":"Yes. Gantrix is MIT licensed and built on open-source software. Running it on local models costs nothing but your own hardware."}}]}]}
 </script>
 </head>
 <body>
@@ -61,9 +61,9 @@
 <main id="top">
   <div class="wrap">
     <section class="hero">
-      <h1>Open-source AI agents that work <em>the plan.</em></h1>
+      <h1>Run your company solo — with a team of <em>AI agents.</em></h1>
       <img class="mascot" src="assets/logo.svg" fetchpriority="high" alt="Gant, the Gantrix mascot: three Gantt bars with googly eyes, antennae and pink sneakers" width="380" height="309">
-      <p class="lede">Give Gantrix a goal and a team of agents with skills. It plans the work as steps that depend on each other, runs whatever is ready in parallel, checks every result, and keeps going until the goal is met. It runs entirely on your machine, with open-source models.</p>
+      <p class="lede">Gantrix is one open-source command center for solo founders to manage an AI company team — CTO, CMO, CRO, CPO, CISO, Designer, Engineer, DevOps, and custom specialists. Plan goals on a live Gantt chart, hold multi-agent meetings where agents debate and align, automate recurring cron jobs, and steer everything from the dashboard or Slack. Local-first on Ollama, with Google Gemini, ChatGPT, and Claude whenever you want them.</p>
       <div class="cta">
         <a class="btn primary" href="#start">Get started <small>about 10 min</small></a>
         <a class="btn" href="https://github.com/PerDiemInc/gantrix">PerDiemInc/gantrix <small>on GitHub</small></a>
@@ -115,10 +115,10 @@
     </section>
 
     <div class="facts">
-      <div><b>Parallel by default</b><span>Steps start the moment their dependencies finish.</span></div>
-      <div><b>Checked, then retried</b><span>A judge reviews each step; rejected work retries with feedback.</span></div>
-      <div><b>Approvals when you want them</b><span>Agents run on their own; turn on Ask first and risky calls wait for you.</span></div>
-      <div><b>Local and open source</b><span>Ollama, Postgres, Valkey. MIT licensed.</span></div>
+      <div><b>Planned projects &amp; Gantt</b><span>Break any company goal into parallel steps checked by a judge.</span></div>
+      <div><b>Multi-agent meetings</b><span>Ad-hoc rooms or project-linked meetings where agents talk to each other.</span></div>
+      <div><b>Scheduled / Cron jobs</b><span>Automate repeatable workflows like daily PR reviews and weekly briefs.</span></div>
+      <div><b>Local &amp; cloud models</b><span>Ollama by default; mix Gemini, ChatGPT, and Claude with Local/Cloud badges.</span></div>
     </div>
 
     <section class="block" id="tour">
@@ -155,15 +155,16 @@
     </section>
 
     <section class="block" id="meetings">
-      <p class="eyebrow">Meetings</p>
-      <h2>Talk to your team of AI agents</h2>
-      <p class="intro">Invite existing agents into one live discussion. Each brings its own skill instructions and can run on a different chat model. Switch models between turns without changing your agents' saved settings.</p>
+      <p class="eyebrow">Meetings &amp; modes</p>
+      <h2>Ad-hoc chats, planned meetings, and scheduled jobs</h2>
+      <p class="intro">Run your AI team the way a real company works. Open an ad-hoc room for spontaneous brainstorming, link a planned meeting directly to a live project goal, or put repeatable workflows on a cron schedule.</p>
       <div class="facts">
-        <div><b>Choose your team</b><span>Address everyone or a single specialist.</span></div>
-        <div><b>Switch models live</b><span>Choose a model for each agent; changes apply on the next turn.</span></div>
-        <div><b>Shared discussion</b><span>Stream replies and interrupt whenever needed.</span></div>
+        <div><b>Agents talk to each other</b><span>Pick 1–3 automatic rounds or @mention any specialist so teammates debate and build on each other.</span></div>
+        <div><b>Live progress &amp; locality</b><span>A live banner shows who is thinking, elapsed time, and whether they run Local or Cloud.</span></div>
+        <div><b>Linked to projects</b><span>Planned meetings see your project's live goal and status, with one-click Send to Project handoff.</span></div>
+        <div><b>Hot-swap models live</b><span>Mix Ollama, Gemini, ChatGPT, and Claude inside the same room without changing saved defaults.</span></div>
       </div>
-      <p>Meeting chat is discussion-only, with a temporary transcript. Cloud models receive the transcript and the selected agent's skill instructions.</p>
+      <p>Meeting rooms are persistent and discussion-only (no tool execution); use Planned Projects or Scheduled / Cron jobs when you want agents to edit files, run commands, or deploy. Cloud models receive the conversation transcript and the selected agent's skill instructions.</p>
     </section>
 
     <section class="block" id="start">
@@ -260,12 +261,12 @@ npm run gantrix -- files last compare.md</pre></div>
       <div class="two">
         <div>
           <p>Plain Claude skills work as they are. Gantrix reads a few extra keys: which built-in tools the agent may use, MCP servers to start, and which tools can run without asking.</p>
-          <p>Installing a skill copies it and records a checksum, so editing your original folder never changes what runs. Bump the version to update it.</p>
+          <p>Use <b>Skill Studio</b> in the dashboard to create, edit, AI-draft, one-click update, and sandbox-test skills without touching files by hand. Installing a skill copies it and records a checksum so what runs is always reproducible.</p>
           <div class="table-scroll">
             <table class="prereq tools">
               <thead><tr><th>Built-in tool</th><th>Does</th><th>Approval</th></tr></thead>
               <tbody>
-                <tr><td><code>read_file</code> <code>write_file</code> <code>list_files</code></td><td>Text files in the task's folder only</td><td><span class="tag">never</span></td></tr>
+                <tr><td><code>read_file</code> <code>write_file</code> <code>edit_file</code> <code>search_files</code> <code>list_files</code></td><td>Read, patch, search, and list files in the task's folder only</td><td><span class="tag">never</span></td></tr>
                 <tr><td><code>web_fetch</code></td><td>Public web pages; local and private addresses refused</td><td><span class="tag ask">asks</span></td></tr>
                 <tr><td><code>shell</code></td><td>A command in the task's folder, 2-minute limit</td><td><span class="tag always">always</span></td></tr>
               </tbody>
@@ -398,30 +399,30 @@ npm run gantrix -- agents add artist -d "Creates images and short video clips" -
 
     <section class="block" id="models">
       <p class="eyebrow">Models</p>
-      <h2>Local by default. Any model when you want it.</h2>
-      <p class="intro">Agents run on Ollama out of the box. Save a connection to give any agent OpenAI, Anthropic, or anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. Each agent can use a different one.</p>
+      <h2>Local by default. Mix Gemini, ChatGPT, and Claude anytime.</h2>
+      <p class="intro">Agents run on Ollama out of the box. Use the Models hub to connect Google Gemini, OpenAI, Anthropic, or anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. Each agent can run on a different local or cloud model.</p>
       <ul class="safety">
+        <li><b>First-class Gemini, OpenAI, Anthropic &amp; Ollama.</b> Quick-add provider cards in the dashboard with searchable model pickers and live connection testing.</li>
         <li><b>Any HTTP server.</b> Set the URL, method, headers, Content-Type, the body with your prompt in it, and where the reply is. Test it before an agent uses it.</li>
-        <li><b>Keys stay in your environment.</b> Write <code>env:OPENAI_API_KEY</code> and the worker reads it when a step runs. The API never returns header values.</li>
+        <li><b>Keys stay in your environment.</b> Write <code>env:GEMINI_API_KEY</code> or <code>env:OPENAI_API_KEY</code> and the worker reads it when a step runs. The API never returns header values.</li>
         <li><b>Offload to Claude or ChatGPT.</b> One switch runs a project's agents on Claude Code or the Codex CLI on your machine, with your own login. <code>gantrix run --offload chatgpt</code> does the same.</li>
-        <li><b>Your Claude Code as an agent.</b> A <code>claude-code</code> connection runs <code>claude -p</code> in the project's folder; on projects that ask first it gets file tools only.</li>
-        <li><b>Cloud is labelled.</b> A connection that leaves your machine is marked cloud, so you know where task content goes.</li>
+        <li><b>Local vs Cloud, always visible.</b> Every running agent and connection is clearly badged Local or Cloud across the Launchpad, sidebar, meetings, and project header.</li>
       </ul>
-      <div class="code" style="margin-top:22px"><button class="copy" type="button">Copy</button><pre>npm run gantrix -- connections add claude --provider anthropic --api-key-env ANTHROPIC_API_KEY
-npm run gantrix -- connections test claude claude-sonnet-5-5
+      <div class="code" style="margin-top:22px"><button class="copy" type="button">Copy</button><pre>npm run gantrix -- connections add gemini --provider gemini --api-key-env GEMINI_API_KEY
+npm run gantrix -- connections add claude --provider anthropic --api-key-env ANTHROPIC_API_KEY
+npm run gantrix -- connections test gemini gemini-2.5-pro
 npm run gantrix -- agents add writer -s workspace-files -c claude -m claude-sonnet-5-5</pre></div>
     </section>
 
     <section class="block" id="live">
       <p class="eyebrow">Live</p>
-      <h2>See which agents and local models are running</h2>
-      <p class="intro">The dashboard's Live page answers “what is my machine doing right now?” in one screen. It refreshes every 3 seconds and reads only from your own machine.</p>
+      <h2>See which agents are running — and where</h2>
+      <p class="intro">Always know what your AI company is working on. Running agents appear live in the Launchpad strip, the sidebar, active project headers, and the dedicated Live page — with clear Local vs Cloud badges.</p>
       <ul class="safety">
         <li><b>Every agent at work.</b> The task and project it is on, how long it has been at it, the tokens it has used, and whether it is working, being judged or waiting for you.</li>
-        <li><b>The model behind each agent.</b> The model name and where it runs: Ollama, your own server, Claude Code or a cloud API.</li>
-        <li><b>Local or cloud, at a glance.</b> A count of the agents sending prompts off your machine. With the defaults it reads zero.</li>
+        <li><b>Local or cloud, at a glance.</b> Every active agent and meeting participant is labelled Local (Ollama) or Cloud (Gemini, ChatGPT, Claude) with the exact model name.</li>
         <li><b>Models loaded in Ollama.</b> Each model in memory with its size, GPU or CPU split, context length, the agents using it and when Ollama unloads it.</li>
-        <li><b>Stopped means stopped.</b> A project you stop drops off the page; its work is kept for when you resume.</li>
+        <li><b>Stopped means stopped.</b> A project you pause drops off the live view; its work is kept for when you resume.</li>
       </ul>
       <p class="intro" style="margin-top:22px">Next to it, the System page shows memory, CPU load and every running Docker container. New to local models? Read <a href="local-ai-agents-ollama/">how to run AI agents locally with Ollama</a>.</p>
     </section>
@@ -447,12 +448,12 @@ npm run gantrix -- agents add writer -s workspace-files -c claude -m claude-sonn
       <p class="eyebrow">FAQ</p>
       <h2>Questions people ask</h2>
       <div class="faq">
-        <details open><summary>What is Gantrix?</summary><p>Gantrix is an open-source, local-first AI agent orchestrator. You give it a goal and a team of agents with skills. It plans the goal as steps that depend on each other, runs the ready steps in parallel, has a judge check every result, and retries or replans until the goal is met or a budget runs out.</p></details>
-        <details><summary>Does my data leave my machine?</summary><p>Not by default. Agents run on Ollama models on your machine, state lives in a local Postgres, and the API listens on 127.0.0.1 only. Task content leaves your machine only if you add a cloud connection such as OpenAI, Anthropic or Claude Code, or give an agent the web_fetch tool. Cloud connections are labelled cloud in the dashboard.</p></details>
-        <details><summary>Which models does Gantrix work with?</summary><p>Ollama out of the box; the default model is qwen3:8b. You can also connect OpenAI, Anthropic, and anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. One switch runs a project on Claude Code or the Codex CLI with your own login. Each agent can use a different model.</p></details>
+        <details open><summary>What is Gantrix?</summary><p>Gantrix is an open-source, local-first workspace for solo founders to run their company with a team of AI agents. Give your AI team a goal, hold live multi-agent meetings, or schedule recurring cron jobs. Gantrix plans dependent steps on a live Gantt chart, runs ready steps in parallel, has a judge check every result, and retries or replans until the goal is met or a budget runs out.</p></details>
+        <details><summary>Does my data leave my machine?</summary><p>Not by default. Agents run on Ollama models on your machine, state lives in a local Postgres, and the API listens on 127.0.0.1 only. Task content leaves your machine only if you add a cloud connection such as Google Gemini, OpenAI, Anthropic, or Claude Code, or give an agent the web_fetch tool. Every running agent and connection is clearly labelled Local or Cloud in the dashboard.</p></details>
+        <details><summary>Which models does Gantrix work with?</summary><p>Ollama out of the box; the default model is qwen3:8b. You can also connect Google Gemini, OpenAI, Anthropic, and anything that speaks their APIs: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter or your own gateway. One switch runs a project on Claude Code or the Codex CLI with your own login. Each agent can use a different model.</p></details>
         <details><summary>What do I need to run it?</summary><p>Node.js 26.13 or newer, Docker for Postgres and Valkey, and Ollama, on macOS or Linux. The default model is about a 5 GB download, and the first task takes about 10 minutes to set up.</p></details>
-        <details><summary>How do I see which agents and models are running?</summary><p>Open the Live page in the dashboard. It lists every agent working right now, the task and project it is on, the model it runs on, and whether that model is local or cloud. Below it are the models Ollama holds in memory: size, GPU or CPU, which agents use each one, and when it unloads.</p></details>
-        <details><summary>How is Gantrix different from CrewAI or LangGraph?</summary><p>CrewAI and LangGraph are frameworks you build agent systems with in code. Gantrix is a ready-to-run app: API, worker, web dashboard and CLI. A planner writes the plan for you, steps run in parallel, and a judge checks each one. Gantrix is built on LangGraph.js. See <a href="vs/crewai/">Gantrix vs CrewAI</a> and <a href="vs/langgraph/">Gantrix vs LangGraph.js</a>.</p></details>
+        <details><summary>How do I see which agents and models are running?</summary><p>Active agents appear live across the Launchpad, sidebar, meetings, project headers, and the Live page — showing whether each runs Local or Cloud, its exact model, and elapsed time. The Live page also lists every model Ollama holds in memory: size, GPU or CPU, which agents use each one, and when it unloads.</p></details>
+        <details><summary>How is Gantrix different from CrewAI or LangGraph?</summary><p>CrewAI and LangGraph are frameworks you build agent systems with in code. Gantrix is a ready-to-run company workspace: API, worker, 3-pane web dashboard, multi-agent team chat, Skill Studio, Slack bridge, and CLI. Gantrix is built on LangGraph.js. See <a href="vs/crewai/">Gantrix vs CrewAI</a> and <a href="vs/langgraph/">Gantrix vs LangGraph.js</a>.</p></details>
         <details><summary>Can agents run shell commands, and is that safe?</summary><p>Only agents whose skills include the shell tool can. Shell is not sandboxed: it can do anything your user account can. Turn on Ask me before risky tools and every shell, web, MCP and email call waits for your approval. Shell commands and MCP servers never get the server's environment, so they cannot read your API keys.</p></details>
         <details><summary>Is Gantrix free?</summary><p>Yes. Gantrix is MIT licensed and built on open-source software. Running it on local models costs nothing but your own hardware.</p></details>
       </div>

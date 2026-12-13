@@ -5,12 +5,17 @@
   </picture>
 </p>
 
-<p align="center"><b>Open-source AI agents that work a plan like a Gantt chart, on your own machine.</b></p>
+<p align="center"><b>One place to run your company as a solo founder — with a team of AI agents.</b></p>
 
-**Gantrix is an open-source, local-first AI agent orchestrator.** Give it a goal and agents with
-skills (SKILL.md folders and MCP servers). It plans dependent steps, runs the ready ones in
-parallel on Ollama models, has a judge check each result, and asks you before risky tools run.
-It retries and replans until the goal is met or a budget runs out.
+**Gantrix is an open-source, local-first AI company workspace and agent orchestrator.** Built for solo founders and small teams, it gives you a single command center to manage an AI team (CTO, CMO, CRO, CPO, CISO, Designer, Engineer, DevOps, and custom specialists) with skills (`SKILL.md` folders and MCP servers).
+
+Plan company goals like a Gantt chart, hold live multi-agent meetings where agents talk to each other, run scheduled cron workflows, and steer everything from the dashboard, CLI, or Slack. Run locally on **Ollama** by default, or mix in **Google Gemini**, **OpenAI / ChatGPT**, **Anthropic / Claude**, and custom HTTP models per agent — with clear **Local** vs **Cloud** indicators everywhere.
+
+### Three ways to work with your AI team
+
+- **Planned Projects & Project Meetings:** Give your team a goal or OKR. Gantrix splits it into dependent steps on a live Gantt chart, runs ready steps in parallel, has a judge verify every deliverable, and links project-aware meetings directly to the goal (with one-click *Send to Project* handoff).
+- **Ad-hoc Team Chat:** Open persistent multi-agent rooms where your agents debate, critique, and build on each other's ideas across 1–3 automatic rounds (`@mention` routing, per-agent model hot-swap, and a live *Meeting in progress* thinking indicator).
+- **Scheduled / Cron Jobs:** Turn repeatable multi-agent workflows (daily PR scans, weekly growth briefs, ops audits) into scheduled jobs that run automatically and land as threads in your Launchpad.
 
 ```
 ✔ research_tea       │███████████████████████████████                 │  42.6s  researcher
@@ -153,14 +158,9 @@ npm run gantrix -- files last               # list them
 npm run gantrix -- files last compare.md    # print one
 ```
 
-Or watch it on the dashboard. In the dashboard a run is a **project**, and its steps are the
-**tasks** its agents work on:
-- **Projects** shows every project at once. Each card has its status, the tasks done so far, the
-  agents on it (a ring shows who is working or waiting for you), and what is happening now.
-  Projects that need your approval stand out. Filter by running, needs you or finished.
-- **A project's page** shows the progress, tokens and time, a "Working now" card for each busy
-  agent, approvals, the Gantt timeline and the files. The chat runs beside them, or as a tab on
-  a phone.
+Or watch it on the dashboard. The dashboard is a 3-pane workspace with a collapsible navigation rail (`⌘B`), global command palette (`⌘K`), Dark/Light/System themes, and a right-hand **Inspector** (`⌘J`) with a file tree, syntax-highlighted code viewer, line diffs, and live site preview. In the dashboard a run is a **project** (thread), and its steps are the **tasks** its agents work on:
+- **Launchpad** gives you one-click access to all three modes (**Planned Project & Meeting**, **Ad-hoc Team Chat**, and **Scheduled / Cron**), a live **Running now** strip showing every active agent and whether it runs **Local** or **Cloud**, a prompt-first launcher with quick presets and Ask/Auto toggle, and your recent threads.
+- **A project's page** shows a sticky telemetry bar (progress, tokens, live duration, and pause/options menu), live **Local / Cloud** running-agent badges, approvals, the Gantt timeline / task board, inline tool-call cards, and the right-hand Inspector for files, diffs, team roster, and embedded live preview.
 
 **Setting up a project.** The New project form has five parts:
 
@@ -226,11 +226,14 @@ npm run gantrix -- logs last                # every step
 npm run gantrix -- logs last compare_facts  # one step; add --full for system prompts and thinking
 ```
 
-### Meet with your agents
+### Meet with your agents (Ad-hoc Chat & Planned Project Meetings)
 
-Open **Meetings** in the dashboard, select the agents you want to talk to, and choose a model for each participant. Each agent receives its own assigned skill instructions and the shared discussion transcript. Address everyone or one agent, stream replies, and interrupt the discussion whenever needed.
+Open **Meetings** in the dashboard to run persistent multi-agent rooms in two modes:
 
-Use **Change for meeting** to switch models without editing the saved agent. Changes take effect on the next turn. Meeting chat does not execute tools; use a project or job for that. The transcript is temporary and stays in the tab until you leave or reset. Cloud models receive the conversation and the selected agent's skill instructions.
+- **Ad-hoc Team Chat:** Spin up a spontaneous discussion room with any combination of agents. Set **1R / 2R / 3R** rounds so agents reply to and critique each other automatically, or `@mention` a specific teammate.
+- **Planned Project Meeting:** Link a room directly to any active project so every participating agent sees the project's live goal, task progress, and context — then click **Send to Project** to turn meeting decisions into live project instructions.
+
+Each agent brings its own skill instructions and can run on a different local or cloud model (Ollama, Gemini, ChatGPT, Claude) — hot-swap any agent's model right from the composer chips without changing its saved defaults. While a meeting is running, a live **Meeting in progress** banner shows who is thinking or responding, whether they run **Local** or **Cloud**, the current round, elapsed time, and who is up next, with a one-click Stop button. Meeting rooms are discussion-only (no tool execution) and persist in your browser; cloud models receive the conversation transcript and the selected agent's skill instructions.
 
 ### Troubleshooting
 
@@ -298,7 +301,7 @@ Instructions the agent gets whenever it has this skill.
 
 | Built-in tool | What it does | Waits for you |
 |---|---|---|
-| `read_file`, `write_file`, `list_files` | Text files in the project's folder (the step's own folder with isolated steps) | never |
+| `read_file`, `write_file`, `edit_file`, `search_files`, `list_files` | Read, create, surgically patch, search, and list text files in the project's folder (the step's own folder with isolated steps) | never |
 | `web_fetch` | Public web pages; refuses local and private addresses | on projects that ask first, unless a skill auto-approves it |
 | `shell` | A shell command in the task's folder, 2-minute limit | on projects that ask first (no skill can skip that) |
 | `github_read` | Reads the GitHub API, GET only, within the repositories you allowed; given by [setup](#set-up-an-agent), not by a skill | on projects that ask first |
@@ -310,11 +313,21 @@ ask-first projects unless a skill lists them in `auto-approve`. No skill can wai
 or `deploy_site`.
 
 Examples are in [`examples/skills`](examples/skills): `workspace-files`, `shell-commands`,
-`web-reader`, and `media-images` / `media-video` (see below).
+`web-reader`, `git-workflow`, `qa-tester`, `code-reviewer`, `whatsapp-business-cmo`, the
+executive `exec-*` skills, DevOps (`devops-aws`, `devops-gcp`), `google-slides`, and
+`media-images` / `media-video` (see below).
+
+### Create, update & test skills in Skill Studio
+
+On the **Skills** page, **Skill Studio** lets you build and maintain skills without leaving the dashboard:
+
+- **Create or edit visually:** Author a skill's name, description, tools, auto-approve list, MCP servers, and Markdown instructions in one form — or ask the **AI draft** bar to generate a complete skill from a short prompt.
+- **One-click updates:** Whenever a bundled starter skill has a newer version, an **Update available** badge lets you upgrade it in one click (manual edits auto-bump patch versions and preserve checksums).
+- **Live sandbox testing:** Test any skill draft against a sample prompt in the Studio sandbox before assigning it to your agents.
 
 Installing a skill copies it to `~/.gantrix/skills/<name>/<version>` and records a checksum, so
-editing your original folder doesn't change what runs. To update a skill, bump its `version`
-and install it again.
+editing your original folder doesn't change what runs. To update a skill from the CLI, bump its
+`version` and install it again.
 
 ### Find and install a skill from the web
 
@@ -828,7 +841,7 @@ lets you replace or remove them.
 
 ```
 gantrix agents [list | add <name> [-d text] [-s skills] [-m model] [-c connection] [--slack connection] [--max-concurrency n] | rm <name>]
-gantrix connections [list | add <name> -p ollama|openai|anthropic|http|claude-code|codex|github|slack [--setting key=value…] [-u url] [--method m] [--content-type t] [--body template] [--reply-path p] [-H "Name: value"…] [--api-key-env NAME] | test <name> <model> | rm <name>]
+gantrix connections [list | add <name> -p ollama|gemini|openai|anthropic|http|claude-code|codex|github|slack [--setting key=value…] [-u url] [--method m] [--content-type t] [--body template] [--reply-path p] [-H "Name: value"…] [--api-key-env NAME] | test <name> <model> | rm <name>]
 gantrix jobs [list | add <name> --goal text --step "agent|title|instructions"… [--schedule cron] [--timezone zone] [--slack] | run <name> | pause <name> | play <name> | rm <name>]
 gantrix skills [list | add <folder> | rm <name[@version]>]
 gantrix team add [--only cto,cmo,cro,ciso,cpo,designer,engineer,devops,aws-engineer,gcp-engineer] [-m model]
@@ -859,8 +872,9 @@ npm run gantrix -- default-model --reset                         # the built-in 
 
 It is saved in the database, so the API and the worker always agree and a change applies to the
 next task with no restart. Until you choose one it is the built-in `qwen3:8b` on the local
-Ollama. It can be a model on Ollama, OpenAI or Anthropic (it must plan and judge, so not Claude
-Code, Codex or a custom HTTP server), and its connection can't be deleted while it is the default.
+Ollama. It can be a model on Ollama, Gemini, OpenAI or Anthropic (it must plan and judge, so not
+Claude Code, Codex or a custom HTTP server), and its connection can't be deleted while it is the
+default.
 `GANTRIX_DEFAULT_MODEL` and `GANTRIX_DEFAULT_CONNECTION` are not read any more: if they are still
 in your `.env`, the API and worker warn at start; choose the model once and delete the lines.
 
@@ -879,13 +893,13 @@ than larger models at following instructions with tools, so try it on a small pr
 Small models tend to plan steps one after another and sometimes reject good work. A larger model
 plans more parallel steps and judges more accurately.
 
-### Connections: OpenAI, Anthropic, any URL, local or cloud
+### Connections: Ollama, Gemini, OpenAI, Anthropic, any URL — local or cloud
 
-A connection saves where a model server is and how to log in to it. Give an agent one with
-`--connection`, and its `--model` is then that server's model name.
+A connection saves where a model server is and how to log in to it. The **Models** hub (`#/connections`) gives you quick provider presets for **Local Ollama**, **Google Gemini**, **OpenAI / ChatGPT**, **Anthropic / Claude**, **Claude Code**, **Codex CLI**, and custom HTTP servers. Give an agent a connection with `--connection`, and its `--model` is then that server's model name.
 
 ```bash
 # Cloud APIs; the key is read from the worker's environment (.env), never stored.
+npm run gantrix -- connections add gemini --provider gemini --api-key-env GEMINI_API_KEY
 npm run gantrix -- connections add openai --provider openai --api-key-env OPENAI_API_KEY
 npm run gantrix -- connections add claude --provider anthropic --api-key-env ANTHROPIC_API_KEY
 
@@ -894,16 +908,18 @@ npm run gantrix -- connections add lmstudio --provider openai --url http://127.0
 npm run gantrix -- connections add gateway --provider anthropic --url https://llm.internal.example \
   -H "Authorization: Bearer env:GATEWAY_TOKEN" -H "X-Team: research"
 
-npm run gantrix -- connections test claude claude-sonnet-5-5     # sends one short prompt
+npm run gantrix -- connections test gemini gemini-2.5-pro       # sends one short prompt
 npm run gantrix -- agents add writer -s workspace-files -c claude -m claude-sonnet-5-5
 ```
 
 | Provider | Default URL | Works with |
 |---|---|---|
 | `ollama` | the address in **Settings → Ollama** | Ollama, local or behind a proxy |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Google Gemini API (Gemini 2.5 Pro, Flash, and Flash-Lite) |
 | `openai` | `https://api.openai.com/v1` | OpenAI, and OpenAI-compatible servers: vLLM, llama.cpp, LM Studio, LiteLLM, OpenRouter |
 | `anthropic` | `https://api.anthropic.com` | Anthropic, and Anthropic-compatible gateways |
 | `claude-code` | `claude` on your PATH | Your local Claude Code, run as `claude -p` (agents only) |
+| `codex` | `codex` on your PATH | Your local OpenAI Codex CLI, run as `codex exec` (agents only) |
 | `http` | the URL you give | Any HTTP server: you set the method, Content-Type, body and where the reply is (agents only) |
 
 ### GitHub and Slack connections
